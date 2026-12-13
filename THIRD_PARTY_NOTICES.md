@@ -2,6 +2,10 @@
 
 This repository's own code is MIT-licensed (see [LICENSE](LICENSE)). It does not vendor third-party source code. The components below are installed separately or run as separate services.
 
+## Scope of the MIT licence
+
+The MIT licence in [LICENSE](LICENSE) covers the source code and documentation in this repository written for this project. It does not cover the third-party components and external models listed below, nor the brand assets in `docs/brand/` (see [docs/brand/README.md](docs/brand/README.md)).
+
 ## Python dependencies (installed with pip, not included in this repository)
 
 | Package | Use | Licence |

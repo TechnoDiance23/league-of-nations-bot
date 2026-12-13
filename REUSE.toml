@@ -1,0 +1,25 @@
+version = 1
+SPDX-PackageName = "league-of-nations-bot"
+SPDX-PackageSupplier = "Mehmet Timur AKGÜL <https://github.com/TechnoDiance23>"
+SPDX-PackageDownloadLocation = "https://github.com/TechnoDiance23/league-of-nations-bot"
+
+# Source code, documentation, configuration and locale files written for this project.
+[[annotations]]
+path = "**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Mehmet Timur AKGÜL"
+SPDX-License-Identifier = "MIT"
+
+# Brand assets: all rights reserved, not covered by the MIT License (see docs/brand/README.md).
+[[annotations]]
+path = "docs/brand/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Mehmet Timur AKGÜL"
+SPDX-License-Identifier = "LicenseRef-LoN-Brand"
+
+# Adapted from the Contributor Covenant 2.1.
+[[annotations]]
+path = "CODE_OF_CONDUCT.md"
+precedence = "override"
+SPDX-FileCopyrightText = "2014-2021 Coraline Ada Ehmke and contributors (Contributor Covenant)"
+SPDX-License-Identifier = "CC-BY-4.0"

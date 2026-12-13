@@ -22,6 +22,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - The default `allowed_mentions` blocks `@everyone`/`@here` in bot messages unless a feature opts in (announcements).
 - Primary Representatives can now replace an Alternate's state vote, as the charter describes.
 - Diplomatic notes formerly labelled "encrypted" (Turkish "kriptolu") are now described as confidential: visible only to the target mission and not cryptographically encrypted. The `/send-note` (`/nota-gonder`) command, its options and the `secret` choice value are unchanged.
+- `LICENSE` now contains only the MIT licence text; the note on what it covers moved to `THIRD_PARTY_NOTICES.md`.
 
 ### Fixed
 - A corrupted data file was read as empty and the next write erased the whole store; corrupted files are now quarantined and the last good backup restored.

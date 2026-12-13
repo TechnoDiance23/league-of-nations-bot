@@ -1,0 +1,10 @@
+League of Nations Bot brand assets licence
+
+Copyright (c) 2026 Mehmet Timur AKGÜL. All rights reserved.
+
+The brand assets (logos and social preview images in docs/brand/) are not covered by the MIT License of the
+source code. You may use them unmodified only to refer to the project (for example in links, articles or
+listings). Any other use needs written permission from the copyright holder.
+
+Do not recolour, stretch or rearrange the marks. The lettering is drawn with the Inter typeface, licensed under
+the SIL Open Font License 1.1.
