@@ -1,17 +1,18 @@
 """Profanity filter with auto-mute escalation, audit logging, and ICJ court review."""
 
 import asyncio
-from collections import Counter
-from datetime import datetime, timedelta, timezone
 import io
 import logging
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 from typing import Union
+
 import discord
 from discord import app_commands
 from discord.ext import commands
 
+from utils.branding import CHARTER_CODE
 from utils.constants import (
-    effective_role_names,
     CHANNEL_ALIASES,
     LEADERSHIP_ROLES,
     ROLE_ADMIN,
@@ -19,14 +20,15 @@ from utils.constants import (
     ROLE_JUDGE,
     ROLE_MODERATOR,
     ROLE_SG,
+    effective_role_names,
     resolve_panel_channel,
     slug_match,
 )
-from utils.profanity import detect_profanity, mask_profane_text
 from utils.i18n import ti
+from utils.profanity import detect_profanity, mask_profane_text
 from utils.storage import delegates_storage, moderation_storage, tickets_storage
+from utils.timeutil import utcnow
 from utils.un_gazette import move_court_verdict_to_archive, upsert_panel_message
-from utils.branding import CHARTER_CODE
 
 CHAT_RESET_PANEL_TITLE = "🧹 SOHBET SIFIRLAMA & ARŞİV MERKEZİ · CHAT RESET DESK"
 
@@ -247,7 +249,7 @@ class ModVerdictModal(discord.ui.Modal, title="Yargı Kararı · Moderation Verd
         case["verdict_reason"] = reason_text
         case["judge_id"] = interaction.user.id
         case["judge_name"] = interaction.user.display_name
-        case["decided_at"] = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+        case["decided_at"] = utcnow().strftime("%d.%m.%Y %H:%M UTC")
 
         arch_msg = await move_court_verdict_to_archive(
             interaction.guild,
@@ -1083,7 +1085,7 @@ class ModerationCog(commands.Cog):
             "timeout_note": mute_note,
             "status": "⏳ Yargı İncelemesinde / Pending Court Review",
             "verdict_locked": False,
-            "created_at": datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC"),
+            "created_at": utcnow().strftime("%d.%m.%Y %H:%M UTC"),
         }
 
         # 1. Post full entry to private Audit Log channel (#🛡️│denetim-kaydi-audit-log)

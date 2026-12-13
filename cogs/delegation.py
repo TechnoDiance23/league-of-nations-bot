@@ -4,72 +4,74 @@ import re
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
+
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
+
 from utils.branding import CHARTER_CODE
-
-logger = logging.getLogger("LeagueOfNationsBot.Delegation")
-
-from utils.storage import (
-    countries_storage,
-    delegates_storage,
-    treaties_storage,
-    signatories_storage,
-    sticky_roles_storage,
-    summits_storage,
-)
+from utils.charter_content import CHARTER_PAGES, build_charter_page_embeds
 from utils.constants import (
-    effective_role_names,
-    ROLE_SG,
-    ROLE_ADMIN,
-    ROLE_GA_PRESIDENT,
-    ROLE_COUNCIL_CHAIR,
-    ROLE_ICJ_PRESIDENT,
-    ROLE_JUDGE,
-    ROLE_CHIEF_PROSECUTOR,
-    ROLE_PROSECUTOR,
-    ROLE_MODERATOR,
-    ROLE_SPOKESPERSON,
-    ROLE_PRESIDENT,
-    ROLE_PRIMARY,
-    ROLE_ALTERNATE,
-    ROLE_HEAD_OF_DELEGATION,
-    ROLE_OBSERVER,
-    ROLE_CITIZEN,
-    ROLE_VERIFIED,
-    ROLE_SUMMIT_CLAIMANT,
-    ROLE_SUMMIT_RESPONDENT,
     CHAIR_ROLE_NAMES,
     HOISTED_ROLE_NAMES,
+    IDENTITY_BY_CODE,
+    IDENTITY_ROLE_NAMES,
+    IDENTITY_ROLE_SPECS,
     MANAGED_OFFICE_ROLES,
+    ROLE_ADMIN,
+    ROLE_ALTERNATE,
+    ROLE_CHIEF_PROSECUTOR,
+    ROLE_CITIZEN,
+    ROLE_COUNCIL_CHAIR,
+    ROLE_GA_PRESIDENT,
+    ROLE_HEAD_OF_DELEGATION,
+    ROLE_ICJ_PRESIDENT,
+    ROLE_JUDGE,
+    ROLE_MODERATOR,
+    ROLE_OBSERVER,
+    ROLE_PRESIDENT,
+    ROLE_PRIMARY,
+    ROLE_PROSECUTOR,
+    ROLE_SG,
+    ROLE_SPOKESPERSON,
+    ROLE_SUMMIT_CLAIMANT,
+    ROLE_SUMMIT_RESPONDENT,
+    ROLE_VERIFIED,
     SIGNATORY_OFFICE_CODES,
     STATUS_LABELS,
     STATUS_ROLE_NAMES,
-    IDENTITY_ROLE_SPECS,
-    IDENTITY_BY_CODE,
-    IDENTITY_ROLE_NAMES,
     can_member_appoint_head_of_delegation,
     can_member_sign_for_state,
-    format_identity_summary,
     classify_office_role,
+    effective_role_names,
+    format_identity_summary,
     resolve_panel_channel,
     validate_country_name,
     validate_ingame_name,
 )
-from utils.charter_content import CHARTER_PAGES, build_charter_page_embeds
+from utils.storage import (
+    countries_storage,
+    delegates_storage,
+    signatories_storage,
+    sticky_roles_storage,
+    summits_storage,
+    treaties_storage,
+)
+from utils.timeutil import utcnow
 from utils.un_gazette import (
-    ensure_country_record,
-    get_country_record,
-    save_country_record,
-    generate_country_short,
-    find_country_matches,
-    sync_all_country_shorts_storage,
-    normalize_country_key,
     canonical_sovereign_stem,
+    ensure_country_record,
+    find_country_matches,
+    generate_country_short,
+    get_country_record,
+    normalize_country_key,
     publish_to_gazette,
+    save_country_record,
+    sync_all_country_shorts_storage,
     upsert_panel_message,
 )
+
+logger = logging.getLogger("LeagueOfNationsBot.Delegation")
 
 
 async def ensure_role(
@@ -388,7 +390,7 @@ def save_sticky_snapshot(
         "nick": member.nick,
         "active": active,
         "locked": bool(is_locked),
-        "updated_at": datetime.utcnow().isoformat(),
+        "updated_at": utcnow().isoformat(),
     }
     sticky_roles_storage.set(key, snap)
     return snap
@@ -690,7 +692,7 @@ def _update_sticky_status_snapshot(
             resigned = set(int(x) for x in snap.get("resigned_role_ids", []) if str(x).isdigit())
             resigned = (resigned | removed_ids) - ({add_role.id} if add_role else set())
             snap["resigned_role_ids"] = sorted(resigned)
-            snap["updated_at"] = datetime.utcnow().isoformat()
+            snap["updated_at"] = utcnow().isoformat()
             sticky_roles_storage.set(key, snap)
             return
 
@@ -955,7 +957,7 @@ async def assign_head_of_delegation(
         d["office_role_name"] = ROLE_PRIMARY
         d["official_title"] = "Asil Temsilci (Önceki Delege Başkanı)"
         d["nick"] = prev_nick
-        d["updated_at"] = datetime.utcnow().isoformat()
+        d["updated_at"] = utcnow().isoformat()
         delegates_storage.set(str(uid), d)
         replaced_uids.append(str(uid))
 
@@ -994,7 +996,7 @@ async def assign_head_of_delegation(
         "nick": new_nick,
         "status": "APPROVED",
         "approved_by": str(actor_id),
-        "updated_at": datetime.utcnow().isoformat(),
+        "updated_at": utcnow().isoformat(),
     }
     updated.pop("requested_office", None)
     updated.pop("requested_office_code", None)
@@ -1075,7 +1077,7 @@ async def assign_institutional_chair(
         chairs = set(rec.get("chair_roles") or [])
         chairs.add(role_name)
         rec["chair_roles"] = sorted(chairs)
-        rec["updated_at"] = datetime.utcnow().isoformat()
+        rec["updated_at"] = utcnow().isoformat()
         delegates_storage.set(str(target.id), rec)
     return replaced_uids
 
@@ -1120,7 +1122,7 @@ async def revoke_institutional_chair(
             rec["chair_roles"] = chairs
         else:
             rec.pop("chair_roles", None)
-        rec["updated_at"] = datetime.utcnow().isoformat()
+        rec["updated_at"] = utcnow().isoformat()
         delegates_storage.set(str(target.id), rec)
     return removed
 
@@ -1314,7 +1316,7 @@ async def execute_institutional_appointment(
 
     if spec_key in {"db", "uyd", "bsv", "svc"}:
         try:
-            from cogs.treaties_icj import build_icj_panel, build_chambers_panel, build_prosecution_panel
+            from cogs.treaties_icj import build_chambers_panel, build_icj_panel, build_prosecution_panel
             court_ch = resolve_panel_channel(guild, None, "yargi-divani-icj-court", None)
             if isinstance(court_ch, discord.TextChannel):
                 ce, cv = build_icj_panel(guild)
@@ -1721,7 +1723,7 @@ async def _upsert_message_sequence(
         return "failed"
 
     if len(existing) == len(payloads):
-        for msg, (emb, vw) in zip(existing, payloads):
+        for msg, (emb, vw) in zip(existing, payloads, strict=True):
             if _message_matches_payload(msg, emb, vw):
                 continue
             try:
@@ -1733,7 +1735,7 @@ async def _upsert_message_sequence(
     if 0 < len(existing) < len(payloads):
         titles_match = all(
             msg.embeds and (msg.embeds[0].title or "").strip() == (emb.title or "").strip()
-            for msg, (emb, _vw) in zip(existing, payloads[: len(existing)])
+            for msg, (emb, _vw) in zip(existing, payloads[: len(existing)], strict=True)
         )
         if titles_match:
             for emb, vw in payloads[len(existing) :]:
@@ -1815,7 +1817,7 @@ def build_signatories_embeds() -> list[discord.Embed]:
             description="\n".join(lines)[:4000],
             colour=0x10B981,
         )
-        emb.set_footer(text=f"{CHARTER_CODE} Madde 34 & 39 Resmî Arşiv · Güncelleme: {datetime.utcnow().strftime('%d.%m.%Y %H:%M UTC')}")
+        emb.set_footer(text=f"{CHARTER_CODE} Madde 34 & 39 Resmî Arşiv · Güncelleme: {utcnow().strftime('%d.%m.%Y %H:%M UTC')}")
         embeds.append(emb)
     return embeds
 
@@ -2125,7 +2127,7 @@ async def _finalize_gate_registration(
     country_short = crec.get("short") or generate_country_short(canonical_nation)
     classified = classify_office_role(duty_raw)
     signed_country_status = resolved_country_status
-    now_iso = datetime.utcnow().isoformat()
+    now_iso = utcnow().isoformat()
 
     if classified["code"] in NON_PRIVILEGED_OFFICE_CODES:
         granted_status = "OBSERVER" if classified["code"] == "Obs." else signed_country_status
@@ -2593,7 +2595,7 @@ class CharterAccessionModal(_SafeErrorModal, title=f"{CHARTER_CODE} Kuruluş Şa
                 "oath": oath_clean,
                 "nick": new_nick,
                 "status": "PENDING",
-                "requested_at": datetime.utcnow().isoformat(),
+                "requested_at": utcnow().isoformat(),
             }
             delegates_storage.set(f"pending_{user_id}", pending_record)
 
@@ -2691,7 +2693,7 @@ class OfficeRegisterModal(_SafeErrorModal, title="Görev & Bakanlık Kaydı · R
                 "identity_summary": identity_summary,
                 "nick": new_nick,
                 "status": "PENDING",
-                "requested_at": datetime.utcnow().isoformat(),
+                "requested_at": utcnow().isoformat(),
             }
             delegates_storage.set(f"pending_office_{user_id}", pending_record)
 
@@ -2811,7 +2813,7 @@ class RoleUpdateRequestModal(_SafeErrorModal, title="Rol Güncelleme Talebi · R
             rep_name = existing_rec.get("rep_name") or final_ix.user.display_name
             country_short = generate_country_short(canonical_nation)
             new_nick = format_delegate_nick(country_short, classified["code"], rep_name)
-            req_id = f"RU-{user_id}-{int(datetime.utcnow().timestamp())}"
+            req_id = f"RU-{user_id}-{int(utcnow().timestamp())}"
 
             req_data = {
                 "req_id": req_id,
@@ -2830,7 +2832,7 @@ class RoleUpdateRequestModal(_SafeErrorModal, title="Rol Güncelleme Talebi · R
                 "nick": new_nick,
                 "reason": reason_clean,
                 "status": "PENDING",
-                "requested_at": datetime.utcnow().isoformat(),
+                "requested_at": utcnow().isoformat(),
             }
             delegates_storage.set(f"roleupd_{req_id}", req_data)
 
@@ -2922,7 +2924,7 @@ class ApprovalActionView(_SafeErrorView):
             )
 
         await interaction.response.defer()
-        now_str = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+        now_str = utcnow().strftime("%d.%m.%Y %H:%M UTC")
         sign_id = None
         duplicate_note = ""
 
@@ -2966,7 +2968,7 @@ class ApprovalActionView(_SafeErrorView):
         pending["country_status"] = country_status
         pending["sign_id"] = sign_id
         pending["approved_by"] = str(interaction.user.id)
-        pending["registered_at"] = datetime.utcnow().isoformat()
+        pending["registered_at"] = utcnow().isoformat()
         delegates_storage.set(self.target_user_id, pending)
         delegates_storage.delete(f"pending_{self.target_user_id}")
         delegates_storage.delete(f"pending_office_{self.target_user_id}")
@@ -3093,7 +3095,7 @@ class OfficeApprovalView(_SafeErrorView):
         pending["country_status"] = country_status
         pending["sign_id"] = sig_sid
         pending["approved_by"] = str(interaction.user.id)
-        pending["registered_at"] = datetime.utcnow().isoformat()
+        pending["registered_at"] = utcnow().isoformat()
         delegates_storage.set(self.target_user_id, pending)
         delegates_storage.delete(f"pending_office_{self.target_user_id}")
 
@@ -3136,7 +3138,7 @@ class OfficeApprovalView(_SafeErrorView):
             cur.pop("requested_office", None)
             cur.pop("requested_office_code", None)
             cur.pop("requested_office_role", None)
-            cur["updated_at"] = datetime.utcnow().isoformat()
+            cur["updated_at"] = utcnow().isoformat()
             delegates_storage.set(self.target_user_id, cur)
         for item in self.children:
             item.disabled = True
@@ -3189,7 +3191,7 @@ class RoleUpdateApprovalView(_SafeErrorView):
             "sign_id": sig_sid or existing_rec.get("sign_id"),
             "status": "APPROVED",
             "approved_by": str(interaction.user.id),
-            "updated_at": datetime.utcnow().isoformat(),
+            "updated_at": utcnow().isoformat(),
         }
         delegates_storage.set(uid, updated_rec)
         delegates_storage.delete(f"roleupd_{self.req_id}")
@@ -3198,7 +3200,7 @@ class RoleUpdateApprovalView(_SafeErrorView):
         if sig_sid and isinstance(sig_rec, dict) and str(sig_rec.get("user_id")) == uid:
             sig_rec["official_title"] = req["official_title"]
             sig_rec["office_code"] = req["office_code"]
-            sig_rec["status_note"] = f"Güncellendi / Updated {datetime.utcnow().strftime('%d.%m.%Y')}"
+            sig_rec["status_note"] = f"Güncellendi / Updated {utcnow().strftime('%d.%m.%Y')}"
             signatories_storage.set(sig_sid, sig_rec)
             await sync_signatories_channel(interaction.guild)
 
@@ -3420,7 +3422,7 @@ async def _demote_office_to_citizen(
         rec_dict.pop("requested_office_code", None)
         rec_dict.pop("requested_office_role", None)
         rec_dict["nick"] = new_nick
-        rec_dict["updated_at"] = datetime.utcnow().isoformat()
+        rec_dict["updated_at"] = utcnow().isoformat()
         if extra_rec_fields:
             rec_dict.update(extra_rec_fields)
         delegates_storage.set(uid, rec_dict)
@@ -3465,7 +3467,7 @@ async def _execute_government_fall_interaction(
             ephemeral=True,
         )
 
-    now_utc = datetime.utcnow()
+    now_utc = utcnow()
     demoted = await _demote_office_to_citizen(
         guild,
         str(target_uid),
@@ -3680,7 +3682,7 @@ async def _perform_resignation(interaction: discord.Interaction, full_leave: boo
         sig_sid, sig_rec = _find_existing_charter_signature(nation)
         if sig_sid and isinstance(sig_rec, dict) and str(sig_rec.get("user_id")) == uid:
             sig_rec["official_title"] = "Ayrıldı / Resigned"
-            sig_rec["status_note"] = f"İstifa / Resigned {datetime.utcnow().strftime('%d.%m.%Y')}"
+            sig_rec["status_note"] = f"İstifa / Resigned {utcnow().strftime('%d.%m.%Y')}"
             signatories_storage.set(sig_sid, sig_rec)
             await sync_signatories_channel(interaction.guild)
     else:
@@ -3693,7 +3695,7 @@ async def _perform_resignation(interaction: discord.Interaction, full_leave: boo
             remove_reason=f"{CHARTER_CODE} Kendi İsteğiyle İstifa / Voluntary Resignation",
             official_title="Görevim Yok (İstifa Etti)",
             sig_official_title="Görevden İstifa (Vatandaş)",
-            sig_status_note=f"İstifa / Resigned {datetime.utcnow().strftime('%d.%m.%Y')}",
+            sig_status_note=f"İstifa / Resigned {utcnow().strftime('%d.%m.%Y')}",
             clear_chairs=True,
         )
         summary_msg = (
@@ -4458,7 +4460,7 @@ class DelegationCog(commands.Cog):
             "nick": new_nick,
             "status": "APPROVED",
             "approved_by": str(interaction.user.id),
-            "registered_at": datetime.utcnow().isoformat(),
+            "registered_at": utcnow().isoformat(),
         }
         delegates_storage.set(str(uye.id), record)
 
@@ -4739,7 +4741,7 @@ class DelegationCog(commands.Cog):
                 "nick": nick_out,
                 "status": "APPROVED",
                 "approved_by": str(interaction.user.id),
-                "updated_at": datetime.utcnow().isoformat(),
+                "updated_at": utcnow().isoformat(),
             }
             delegates_storage.set(str(uye.id), updated_rec)
             await _apply_rp_roles(

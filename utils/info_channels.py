@@ -1,7 +1,8 @@
 import discord
 
-from utils.constants import CHANNEL_ALIASES, slug_match as _slug_match
 from utils.branding import CHARTER_CODE
+from utils.constants import CHANNEL_ALIASES
+from utils.constants import slug_match as _slug_match
 
 SILENT_EVERYONE_SPACER = "_ _\n@everyone\n_ _"
 _ALLOW_EVERYONE = discord.AllowedMentions(everyone=True)

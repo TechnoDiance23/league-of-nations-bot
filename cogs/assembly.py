@@ -1,20 +1,20 @@
 import discord
 from discord import app_commands
 from discord.ext import commands
-from datetime import datetime
 
-from utils.storage import assembly_storage, delegates_storage
 from utils.constants import (
-    effective_role_names,
     ROLE_ADMIN,
     ROLE_COUNCIL_CHAIR,
     ROLE_GA_PRESIDENT,
     ROLE_SG,
     can_member_speak_in_assembly,
+    effective_role_names,
     resolve_panel_channel,
 )
-from utils.un_gazette import upsert_panel_message
 from utils.embed_factory import speakers_list_embed
+from utils.storage import assembly_storage, delegates_storage
+from utils.timeutil import utcnow
+from utils.un_gazette import upsert_panel_message
 
 
 def _is_assembly_chair(member: discord.Member) -> bool:
@@ -58,7 +58,7 @@ class PointOfOrderModal(discord.ui.Modal, title="Usul Önergesi · Point of Orde
                 f"*Divan incelemeye aldı. / Referred to the Chair.*"
             ),
             colour=0xF59E0B,
-            timestamp=datetime.utcnow()
+            timestamp=discord.utils.utcnow()
         )
         await interaction.channel.send(embed=embed)
         await interaction.response.send_message("✅ Usul önergeniz iletildi. / Point of order submitted.", ephemeral=True)
@@ -96,7 +96,7 @@ class SpeakersListView(discord.ui.View):
             "user_name": interaction.user.display_name,
             "nation": u_data.get("nation", "Bağımsız / Independent"),
             "office": u_data.get("office", "Delege / Delegate"),
-            "joined_at": datetime.utcnow().isoformat()
+            "joined_at": utcnow().isoformat()
         })
         assembly_storage.set("speakers_queue", queue)
 
@@ -226,7 +226,7 @@ class AssemblyCog(commands.Cog):
                 f"Meclis divanı oturuma ara verilmesi veya gayriresmi istişareye geçilmesi yönündeki önergeyi oylamaya sunabilir."
             ),
             colour=0x3B82F6,
-            timestamp=datetime.utcnow()
+            timestamp=discord.utils.utcnow()
         )
         await interaction.response.send_message(embed=embed)
 

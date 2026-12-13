@@ -2,41 +2,6 @@ import logging
 
 import discord
 
-from utils.storage import embassies_storage, gazette_storage, summits_storage, tickets_storage
-from utils.un_gazette import upsert_panel_message as _upsert_panel
-from utils.info_channels import sync_info_and_rules_channels
-from utils.constants import (
-    ROLE_SPECS,
-    HOISTED_ROLE_NAMES,
-    ROLE_DISPLAY_ORDER,
-    LEADERSHIP_ROLES,
-    SPEAKER_ROLES,
-    ALL_ACCREDITED_ROLES,
-    ROLE_ICJ_PRESIDENT,
-    ROLE_JUDGE,
-    ROLE_CHIEF_PROSECUTOR,
-    ROLE_PROSECUTOR,
-    ROLE_MODERATOR,
-    ROLE_PRESS,
-    ROLE_SPOKESPERSON,
-    ROLE_VERIFIED,
-    CHANNEL_ALIASES,
-    IDENTITY_ROLE_SPECS,
-    IDENTITY_BY_CODE,
-    LANG_CHANNEL_IDENTITY_CODES,
-    slug_match as _slug_match,
-)
-from cogs.delegation import (
-    ensure_role,
-    build_accreditation_panel,
-    build_identity_panel,
-    build_sg_appointments_panel,
-    sync_charter_pages,
-    sync_existing_country_shorts,
-    sync_signatories_channel,
-)
-from cogs.assembly import build_speakers_panel
-from cogs.voting import build_voting_panel
 from cogs.announcements import build_announcement_panel
 from cogs.applications import (
     CONTROL_TITLE_PREFIX,
@@ -45,10 +10,45 @@ from cogs.applications import (
     build_recruitment_control_panel,
     sync_moderator_role_permissions,
 )
-from cogs.tickets import build_ticket_panel, register_staff_member, TICKET_CATEGORY_NAME
-from cogs.treaties_icj import build_treaty_panel, build_icj_panel, build_chambers_panel, build_prosecution_panel
+from cogs.assembly import build_speakers_panel
+from cogs.delegation import (
+    build_accreditation_panel,
+    build_identity_panel,
+    build_sg_appointments_panel,
+    ensure_role,
+    sync_charter_pages,
+    sync_existing_country_shorts,
+    sync_signatories_channel,
+)
 from cogs.moderation import build_chat_reset_panel
+from cogs.tickets import TICKET_CATEGORY_NAME, build_ticket_panel, register_staff_member
+from cogs.treaties_icj import build_chambers_panel, build_icj_panel, build_prosecution_panel, build_treaty_panel
+from cogs.voting import build_voting_panel
 from utils.branding import CHARTER_CODE, SERVER_DESCRIPTION
+from utils.constants import (
+    ALL_ACCREDITED_ROLES,
+    CHANNEL_ALIASES,
+    HOISTED_ROLE_NAMES,
+    IDENTITY_BY_CODE,
+    IDENTITY_ROLE_SPECS,
+    LANG_CHANNEL_IDENTITY_CODES,
+    LEADERSHIP_ROLES,
+    ROLE_CHIEF_PROSECUTOR,
+    ROLE_DISPLAY_ORDER,
+    ROLE_ICJ_PRESIDENT,
+    ROLE_JUDGE,
+    ROLE_MODERATOR,
+    ROLE_PRESS,
+    ROLE_PROSECUTOR,
+    ROLE_SPECS,
+    ROLE_SPOKESPERSON,
+    ROLE_VERIFIED,
+    SPEAKER_ROLES,
+)
+from utils.constants import slug_match as _slug_match
+from utils.info_channels import sync_info_and_rules_channels
+from utils.storage import embassies_storage, gazette_storage, summits_storage, tickets_storage
+from utils.un_gazette import upsert_panel_message as _upsert_panel
 
 logger = logging.getLogger("LeagueOfNationsBot.ServerSetup")
 
@@ -119,7 +119,7 @@ def _text_ow(roles: dict, bot_member: discord.Member, default_role: discord.Role
                 view_channel=True,
                 send_messages=True,
                 attach_files=allow_media,
-                embed_links=True if allow_media else False,
+                embed_links=bool(allow_media),
             )
     for rname in viewers or []:
         if rname in roles and rname not in (writers or []):
@@ -204,7 +204,7 @@ async def _ensure_extra_lang_channels(
 def _build_extra_lang_pos_payload(chat_cat: discord.CategoryChannel | None, voice_comm_cat: discord.CategoryChannel | None) -> list[dict]:
     """Build channel position updates placing extra language channels immediately after es-chat."""
     payload: list[dict] = []
-    for cat, getter, anchor_alias, is_voice in (
+    for cat, getter, anchor_alias, _is_voice in (
         (chat_cat, lambda c: c.text_channels, ["es-chat"], False),
         (voice_comm_cat, lambda c: c.voice_channels, ["es-chat"], True),
     ):
@@ -241,7 +241,7 @@ async def ensure_community_language_channels_and_info(guild: discord.Guild) -> l
     for _code, rname, rcol, aliases, _desc in IDENTITY_ROLE_SPECS:
         if rname not in roles:
             roles[rname] = await ensure_role(guild, rname, rcol, aliases)
-    for rname, rcol, aliases in ROLE_SPECS:
+    for rname, _rcol, _aliases in ROLE_SPECS:
         if rname not in roles:
             r = discord.utils.get(guild.roles, name=rname)
             if r:

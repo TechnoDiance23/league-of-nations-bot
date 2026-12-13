@@ -1,13 +1,18 @@
 import logging
 import uuid
 from datetime import datetime, timedelta
+
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from utils.storage import delegates_storage, next_sequential_id, resolutions_storage, votes_storage
+from cogs.delegation import (
+    assign_head_of_delegation,
+    assign_institutional_chair,
+    resolve_member,
+)
+from utils.branding import CHARTER_CODE
 from utils.constants import (
-    effective_role_names,
     ROLE_ADMIN,
     ROLE_COUNCIL_CHAIR,
     ROLE_GA_PRESIDENT,
@@ -17,22 +22,19 @@ from utils.constants import (
     ROLE_SG,
     can_member_speak_in_assembly,
     can_member_vote_for_state,
+    effective_role_names,
     resolve_panel_channel,
 )
-from utils.embed_factory import voting_embed, resolution_archive_embed, compute_vote_outcome
+from utils.embed_factory import compute_vote_outcome, resolution_archive_embed, voting_embed
+from utils.storage import delegates_storage, next_sequential_id, resolutions_storage, votes_storage
+from utils.timeutil import utcnow
 from utils.un_gazette import (
     get_country_record,
-    save_country_record,
     normalize_country_key,
     publish_to_gazette,
+    save_country_record,
     upsert_panel_message,
 )
-from cogs.delegation import (
-    assign_head_of_delegation,
-    assign_institutional_chair,
-    resolve_member,
-)
-from utils.branding import CHARTER_CODE
 
 log = logging.getLogger("LeagueOfNationsBot.Voting")
 
@@ -310,7 +312,7 @@ class VoteModal(discord.ui.Modal, title="Önerge Sun · Submit Assembly Motion")
 
         vote_id = str(uuid.uuid4())[:8]
         label, dur_secs = DURATIONS.get(self.duration_key, ("24h", 86400))
-        expires_at = (datetime.utcnow() + timedelta(seconds=dur_secs)).isoformat() if dur_secs > 0 else None
+        expires_at = (utcnow() + timedelta(seconds=dur_secs)).isoformat() if dur_secs > 0 else None
 
         vote_data = {
             "id": vote_id,
@@ -323,7 +325,7 @@ class VoteModal(discord.ui.Modal, title="Önerge Sun · Submit Assembly Motion")
             "author_name": interaction.user.display_name,
             "author_nation": author_nation,
             "sponsors": [],
-            "created_at": datetime.utcnow().isoformat(),
+            "created_at": utcnow().isoformat(),
             "expires_at": expires_at,
             "votes": {},
             "is_closed": False,
@@ -672,7 +674,7 @@ async def _create_and_post_election(
 
     vote_id = f"EL-{str(uuid.uuid4())[:6]}"
     label, dur_secs = DURATIONS.get(duration_key, ("📅 24 Saat", 86400))
-    expires_at = (datetime.utcnow() + timedelta(seconds=dur_secs)).isoformat() if dur_secs > 0 else None
+    expires_at = (utcnow() + timedelta(seconds=dur_secs)).isoformat() if dur_secs > 0 else None
     user_data = delegates_storage.get(str(interaction.user.id), {}) or {}
 
     vote_data = {
@@ -689,7 +691,7 @@ async def _create_and_post_election(
         "author_id": str(interaction.user.id),
         "author_name": interaction.user.display_name,
         "author_nation": user_data.get("nation") or "Yönetim",
-        "created_at": datetime.utcnow().isoformat(),
+        "created_at": utcnow().isoformat(),
         "expires_at": expires_at,
         "votes": {},
         "is_closed": False,
@@ -818,7 +820,7 @@ async def finalize_vote(bot: commands.Bot, vote_id: str):
 
 
 def next_resolution_id(year: int | None = None) -> str:
-    year = year or datetime.utcnow().year
+    year = year or utcnow().year
     return next_sequential_id(resolutions_storage, "MC-KARAR", year, sep="/")
 
 
@@ -928,7 +930,7 @@ async def _finalize_closed_vote(bot: commands.Bot, vote_id: str, vote_data: dict
             "text": vote_data["description"],
             "mode_text": "Milletler Cemiyeti Genel Kurulu (Madde 15)" if vote_data.get("organ") == "GA" else "Bireysel Oylama",
             "author": f"{vote_data['author_name']} ({vote_data['author_nation']})",
-            "timestamp": datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC"),
+            "timestamp": utcnow().strftime("%d.%m.%Y %H:%M UTC"),
             "yes": yes_c,
             "no": no_c,
             "abstain": abs_c,
@@ -1039,7 +1041,7 @@ class VotingCog(commands.Cog):
 
     @tasks.loop(seconds=15)
     async def check_expired_votes(self):
-        now = datetime.utcnow()
+        now = utcnow()
         all_votes = votes_storage.read()
         for vote_id, vdata in list(all_votes.items()):
             if not isinstance(vdata, dict) or vdata.get("is_closed"):

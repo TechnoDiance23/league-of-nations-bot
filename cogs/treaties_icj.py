@@ -1,22 +1,12 @@
-from datetime import datetime
 import re
+
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from utils.storage import (
-    delegates_storage,
-    gazette_storage,
-    icj_storage,
-    next_sequential_id,
-    precedents_storage,
-    prosecution_storage,
-    treaties_storage,
-)
+from utils.branding import CHARTER_CODE
 from utils.config import get_config
-from utils.i18n import ti
 from utils.constants import (
-    effective_role_names,
     ROLE_ADMIN,
     ROLE_CHIEF_PROSECUTOR,
     ROLE_ICJ_PRESIDENT,
@@ -26,17 +16,28 @@ from utils.constants import (
     ROLE_SPOKESPERSON,
     can_member_represent_state_diplomacy,
     can_member_sign_for_state,
+    effective_role_names,
     resolve_panel_channel,
 )
+from utils.i18n import ti
+from utils.storage import (
+    delegates_storage,
+    gazette_storage,
+    icj_storage,
+    next_sequential_id,
+    precedents_storage,
+    prosecution_storage,
+    treaties_storage,
+)
+from utils.timeutil import utcnow
 from utils.un_gazette import (
     get_country_record,
-    save_country_record,
+    move_court_verdict_to_archive,
     normalize_country_key,
     publish_to_gazette,
+    save_country_record,
     upsert_panel_message,
-    move_court_verdict_to_archive,
 )
-from utils.branding import CHARTER_CODE
 
 TREATY_TYPES = {
     "trade": ("📦 Serbest Ticaret · Free Trade Pact", 0xD97706),
@@ -59,7 +60,7 @@ PRECEDENT_ID_RE = re.compile(r"\b(EMS-\d{4}/\d{3})\b", re.IGNORECASE)
 
 def next_icj_case_id(year: int | None = None) -> str:
     """Next free ICJ-YYYY/NNN id (shared by direct filings and prosecutorial indictments)."""
-    return next_sequential_id(icj_storage, "ICJ", year or datetime.utcnow().year)
+    return next_sequential_id(icj_storage, "ICJ", year or utcnow().year)
 
 
 def _extract_precedent_refs(text: str | None) -> list[str]:
@@ -196,7 +197,7 @@ async def register_precedent(
 ) -> tuple[dict, discord.Message | None, str | None]:
     """Persist a binding ICJ Precedent (EMS-YYYY/XXX), post to Archive & Gazette, and refresh Court panels."""
     all_p = precedents_storage.read()
-    year = datetime.utcnow().year
+    year = utcnow().year
     seq = len([k for k in all_p if str(k).startswith(f"EMS-{year}/")]) + 1
     pid = f"EMS-{year}/{seq:03d}"
     while pid in all_p:
@@ -218,7 +219,7 @@ async def register_precedent(
         "status": "ACTIVE",
         "judge_id": str(actor.id),
         "judge_name": actor.display_name,
-        "created_at": datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC"),
+        "created_at": utcnow().strftime("%d.%m.%Y %H:%M UTC"),
         "citations": 0,
     }
 
@@ -554,7 +555,7 @@ class TreatyModal(discord.ui.Modal, title="Antlaşma Sun · Propose Treaty"):
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
-        tid = next_sequential_id(treaties_storage, "TRT", datetime.utcnow().year)
+        tid = next_sequential_id(treaties_storage, "TRT", utcnow().year)
         skey = normalize_country_key(self.sponsor)
 
         record = {
@@ -572,7 +573,7 @@ class TreatyModal(discord.ui.Modal, title="Antlaşma Sun · Propose Treaty"):
             "withdrawn_names": [],
             "guild_id": interaction.guild_id,
             "channel_id": self.target_channel_id or interaction.channel_id,
-            "created_at": datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC"),
+            "created_at": utcnow().strftime("%d.%m.%Y %H:%M UTC"),
         }
 
         crec = get_country_record(self.sponsor)
@@ -714,7 +715,7 @@ class ICJBriefRequestModal(discord.ui.Modal, title="Savunma & Delil İste · Cou
         case["summons_target"] = self.requested_party.value.strip()
         case["summons_note"] = self.deadline_note.value.strip()
         case["summons_by"] = interaction.user.display_name
-        case["summons_at"] = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+        case["summons_at"] = utcnow().strftime("%d.%m.%Y %H:%M UTC")
         icj_storage.set(self.case_id, case)
 
         msg_ref = getattr(interaction, "message", None)
@@ -885,7 +886,7 @@ class ICJProsecutorBriefModal(discord.ui.Modal, title="Savcılık Mütalaası ·
         case["prosecutor_brief"] = brief_txt
         case["prosecutor_demand"] = demand_txt
         case["prosecutor_by"] = interaction.user.display_name
-        case["prosecutor_at"] = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+        case["prosecutor_at"] = utcnow().strftime("%d.%m.%Y %H:%M UTC")
         icj_storage.set(self.case_id, case)
 
         msg_ref = getattr(interaction, "message", None)
@@ -1082,7 +1083,7 @@ class ICJVerdictModal(discord.ui.Modal, title="Divan Kararı · ICJ Court Verdic
         case["verdict"] = self.verdict.value.strip()
         case["judge"] = interaction.user.display_name
         case["judge_id"] = str(interaction.user.id)
-        case["decided_at"] = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+        case["decided_at"] = utcnow().strftime("%d.%m.%Y %H:%M UTC")
         emsal_rule = (self.emsal_ilkesi.value or "").strip()
 
         is_upheld = "Haklı" in self.outcome_label or "Tazminat" in self.outcome_label
@@ -1292,7 +1293,7 @@ class ICJModal(discord.ui.Modal, title="Dava Aç · File ICJ Case"):
             "details": self.details.value.strip(),
             "cited_precedents": cited_refs,
             "status": "⏳ Ön İnceleme · Pending Judgment",
-            "created_at": datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC"),
+            "created_at": utcnow().strftime("%d.%m.%Y %H:%M UTC"),
         }
         icj_storage.set(cid, case)
 
@@ -1517,7 +1518,7 @@ def build_chambers_panel(guild: discord.Guild | None = None) -> tuple[discord.Em
 
 def _next_inquiry_id() -> str:
     all_inq = prosecution_storage.read()
-    year = datetime.utcnow().year
+    year = utcnow().year
     seq = len([k for k in all_inq if str(k).startswith(f"SAV-{year}/")]) + 1
     sid = f"SAV-{year}/{seq:03d}"
     while sid in all_inq:
@@ -1573,7 +1574,7 @@ async def _file_indictment_to_court(
     save_country_record(drec)
 
     cited_refs = _increment_precedent_citations(_extract_precedent_refs(f"{subject}\n{evidence}\n{demand}"))
-    now_str = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+    now_str = utcnow().strftime("%d.%m.%Y %H:%M UTC")
     case = {
         "id": cid,
         "plaintiff": "⚖️ Cemiyet Başsavcılığı · Public Prosecution",
@@ -1724,7 +1725,7 @@ class InquiryCloseModal(discord.ui.Modal, title="Soruşturma Kapat · Takipsizli
         inq["status"] = "📁 Takipsizlik / Kapatıldı · Closed"
         inq["close_reason"] = self.reason_input.value.strip()
         inq["closed_by"] = interaction.user.display_name
-        inq["closed_at"] = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+        inq["closed_at"] = utcnow().strftime("%d.%m.%Y %H:%M UTC")
         prosecution_storage.set(self.inq_id, inq)
 
         msg_ref = getattr(interaction, "message", None)
@@ -1867,7 +1868,7 @@ class InvestigationModal(discord.ui.Modal, title="Soruşturma Aç · Open Inquir
             "prosecutor_name": interaction.user.display_name,
             "status": "🔍 Soruşturma Açık · Active Inquiry",
             "summon_notes": [],
-            "created_at": datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC"),
+            "created_at": utcnow().strftime("%d.%m.%Y %H:%M UTC"),
         }
         prosecution_storage.set(sid, inq)
 
@@ -2217,7 +2218,7 @@ class TreatiesICJCog(commands.Cog):
         prec["status"] = "REPEALED"
         prec["repeal_reason"] = reason_clean
         prec["repealed_by"] = interaction.user.display_name
-        prec["repealed_at"] = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+        prec["repealed_at"] = utcnow().strftime("%d.%m.%Y %H:%M UTC")
         precedents_storage.set(pid, prec)
 
         if interaction.guild and prec.get("archive_channel_id") and prec.get("archive_message_id"):

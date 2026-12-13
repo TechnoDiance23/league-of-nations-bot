@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import os
-from functools import lru_cache
+from functools import cache
 from typing import Any
 
 import discord
@@ -35,7 +35,7 @@ LOCALES_DIR = os.path.join(_PROJECT_ROOT, "locales")
 FALLBACK_LOCALE = "en"
 
 
-@lru_cache(maxsize=None)
+@cache
 def _catalog(lang: str) -> dict[str, str]:
     path = os.path.join(LOCALES_DIR, f"{lang}.json")
     if not os.path.exists(path):
@@ -101,7 +101,7 @@ def ti(interaction: discord.Interaction, key: str, **kwargs: Any) -> str:
     return t(key, resolve_locale(interaction), **kwargs)
 
 
-@lru_cache(maxsize=None)
+@cache
 def _command_catalog(lang: str) -> dict[str, str]:
     path = os.path.join(LOCALES_DIR, f"commands.{lang}.json")
     if not os.path.exists(path):

@@ -17,7 +17,6 @@ from utils.branding import CHARTER_CODE, TRANSLATOR_WEBHOOK_NAME
 from utils.config import get_config, guild_config
 from utils.storage import translation_channels_storage
 
-
 log = logging.getLogger("LeagueOfNationsBot.Translation")
 _TRANSLATION_CFG = get_config()["translation"]
 TRANSLATE_URL = _TRANSLATION_CFG["libretranslate_url"]

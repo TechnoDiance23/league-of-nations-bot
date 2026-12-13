@@ -1,5 +1,6 @@
 """Complete readable MC-KS-001 (Sürüm 2.0) League of Nations Charter split into Discord embed pages."""
 import discord
+
 from utils.branding import CHARTER_CODE
 
 CHARTER_PAGES: list[tuple[str, str, int]] = [

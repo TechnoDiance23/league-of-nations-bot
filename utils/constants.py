@@ -52,7 +52,8 @@ ROLE_KEYS = [
     "head_of_delegation", "moderator", "summit_claimant", "summit_respondent",
     "chief_prosecutor", "prosecutor",
 ]
-assert len(ROLE_KEYS) == len(_BASE_ROLE_SPECS)
+if len(ROLE_KEYS) != len(_BASE_ROLE_SPECS):  # pragma: no cover - developer error
+    raise RuntimeError("ROLE_KEYS and _BASE_ROLE_SPECS are out of sync")
 
 
 def _apply_role_name_overrides(specs, overrides):
@@ -62,7 +63,7 @@ def _apply_role_name_overrides(specs, overrides):
     if unknown:
         log.warning("Unknown role keys in roles.names config: %s", ", ".join(sorted(unknown)))
     result = []
-    for key, (name, colour, aliases) in zip(ROLE_KEYS, specs):
+    for key, (name, colour, aliases) in zip(ROLE_KEYS, specs, strict=True):
         new_name = overrides.get(key)
         if new_name and new_name != name:
             result.append((new_name, colour, [name, *aliases]))
@@ -72,7 +73,7 @@ def _apply_role_name_overrides(specs, overrides):
 
 
 ROLE_SPECS = _apply_role_name_overrides(_BASE_ROLE_SPECS, get_config()["roles"].get("names") or {})
-ROLE_BY_KEY = {key: spec[0] for key, spec in zip(ROLE_KEYS, ROLE_SPECS)}
+ROLE_BY_KEY = {key: spec[0] for key, spec in zip(ROLE_KEYS, ROLE_SPECS, strict=True)}
 _ROLE_ALIASES_BY_NAME = {spec[0]: tuple(spec[2]) for spec in ROLE_SPECS}
 
 ROLE_SG = ROLE_SPECS[0][0]

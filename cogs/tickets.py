@@ -3,16 +3,17 @@ import io
 import logging
 import re
 import time
-from datetime import datetime
+
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from utils.storage import delegates_storage, tickets_storage
-from utils.constants import effective_role_names, ROLE_SG, ROLE_ADMIN, ROLE_JUDGE, ROLE_MODERATOR, resolve_panel_channel
-from utils.i18n import ti
-from utils.un_gazette import upsert_panel_message
 from cogs.delegation import resolve_member
+from utils.constants import ROLE_ADMIN, ROLE_JUDGE, ROLE_MODERATOR, ROLE_SG, effective_role_names, resolve_panel_channel
+from utils.i18n import ti
+from utils.storage import delegates_storage, tickets_storage
+from utils.timeutil import utcnow
+from utils.un_gazette import upsert_panel_message
 
 log = logging.getLogger("LeagueOfNationsBot.Tickets")
 
@@ -385,7 +386,7 @@ async def _finalize_ticket_close(
 
     assigned_id = tdata.get("assigned_to_id") or tdata.get("claimed_by")
     assigned_name = tdata.get("assigned_to_name") or (f"ID:{assigned_id}" if assigned_id else "Atanmadı")
-    closed_at = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+    closed_at = utcnow().strftime("%d.%m.%Y %H:%M UTC")
     message_lines: list[str] = []
     truncated = False
     try:
@@ -816,7 +817,7 @@ class TicketOpenModal(discord.ui.Modal, title="Talep Oluştur · Open Private Ti
 
         del_rec = delegates_storage.get(str(interaction.user.id), {})
         nation_str = f"`{del_rec['nation']}`" if del_rec.get("nation") else "`Akredite Değil / Unaccredited`"
-        created_at = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+        created_at = utcnow().strftime("%d.%m.%Y %H:%M UTC")
         subj = self.subject.value.strip()
         det = self.details.value.strip()
 

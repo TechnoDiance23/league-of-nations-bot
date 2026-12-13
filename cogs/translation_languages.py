@@ -4,7 +4,6 @@ from pathlib import Path
 
 from utils.config import get_config
 
-
 log = logging.getLogger("LeagueOfNationsBot.Translation")
 # fastText lid.176 model (CC BY-SA 3.0, downloaded separately; see THIRD_PARTY_NOTICES.md).
 LANGUAGE_ID_MODEL = Path(get_config()["translation"]["language_id_model_path"])

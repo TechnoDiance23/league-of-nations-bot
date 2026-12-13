@@ -1,8 +1,10 @@
 import discord
 from discord import app_commands
 from discord.ext import commands
-from utils.storage import resolutions_storage
+
 from utils.embed_factory import resolution_archive_embed
+from utils.storage import resolutions_storage
+
 
 class ResolutionsCog(commands.Cog):
     """Archived resolutions search and directory cog."""

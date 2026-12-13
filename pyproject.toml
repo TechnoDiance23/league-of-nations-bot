@@ -1,0 +1,33 @@
+[project]
+name = "league-of-nations-bot"
+version = "0.2.0"
+description = "Configurable Discord bot for diplomatic roleplay communities: accreditation, assembly voting, treaties, court, gazette, missions, translation and tickets."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Mehmet Timur AKGÜL" }]
+requires-python = ">=3.10"
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["data", "backups"]
+
+[tool.ruff.lint]
+# Pragmatic baseline for an existing code base: correctness first.
+select = ["E", "F", "W", "B", "UP", "I", "S", "SIM", "PIE"]
+ignore = [
+    "E501",   # long bilingual UI strings are intentional
+    "B008",   # discord.py decorators
+    "S110",   # best-effort Discord calls deliberately ignore failures
+    "S112",
+    "S311",   # random is not used for security
+    "UP006", "UP035", "UP007", "UP045",  # typing modernisation postponed (py3.10 support)
+    "SIM102", "SIM105", "SIM108", "SIM114", "SIM117",
+    "B904",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S603", "E402", "B017"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["cogs", "utils", "main"]
