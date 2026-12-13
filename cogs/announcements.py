@@ -4,7 +4,7 @@ from discord.ext import commands
 from datetime import datetime
 
 from utils.storage import gazette_storage, delegates_storage
-from utils.constants import ROLE_SG, ROLE_ADMIN, ROLE_SPOKESPERSON, ROLE_MEMBER, resolve_panel_channel
+from utils.constants import effective_role_names, ROLE_SG, ROLE_ADMIN, ROLE_SPOKESPERSON, ROLE_MEMBER, resolve_panel_channel
 from utils.un_gazette import upsert_panel_message
 from utils.info_channels import sync_info_and_rules_channels
 
@@ -12,7 +12,7 @@ from utils.info_channels import sync_info_and_rules_channels
 def _can_announce(member: discord.Member) -> bool:
     if member.guild_permissions.administrator or member.guild_permissions.manage_messages:
         return True
-    role_names = {r.name for r in member.roles}
+    role_names = effective_role_names(member)
     if role_names & {ROLE_SG, ROLE_ADMIN, ROLE_SPOKESPERSON, "🏛️ MC Genel Sekreteri", "🏛️ Cemiyet Yönetimi & Divan", "📰 Cemiyet Sözcüsü"}:
         return True
     rec = delegates_storage.get(str(member.id), {})

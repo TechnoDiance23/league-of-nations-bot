@@ -1,6 +1,7 @@
 import discord
 from datetime import datetime
 from typing import Dict, Any, List
+from utils.branding import CHARTER_CODE
 
 BLUE_DIPLOMATIC = 0x1E3A8A
 GOLD_DIPLOMATIC = 0xD97706
@@ -120,7 +121,7 @@ def voting_embed(vote_data: Dict[str, Any], is_closed: bool = False) -> discord.
 
     author_name = vote_data.get("author_name", "Chair")
     author_nation = vote_data.get("author_nation", "League of Nations")
-    embed.set_footer(text=f"Sunan / Sponsor: {author_name} ({author_nation}) · MC-KS-001 · ID: {vote_data.get('id', 'N/A')}")
+    embed.set_footer(text=f"Sunan / Sponsor: {author_name} ({author_nation}) · {CHARTER_CODE} · ID: {vote_data.get('id', 'N/A')}")
     return embed
 
 
@@ -155,7 +156,7 @@ def speakers_list_embed(queue: List[Dict[str, Any]], current_speaker: Dict[str, 
     else:
         embed.add_field(name="📋 Bekleyen Sıra / Speakers Queue", value="*Sırada bekleyen yok / Queue is empty*", inline=False)
 
-    embed.set_footer(text="Milletler Cemiyeti · League of Nations (MC-KS-001)")
+    embed.set_footer(text=f"Milletler Cemiyeti · League of Nations ({CHARTER_CODE})")
     return embed
 
 
@@ -177,5 +178,5 @@ def resolution_archive_embed(res_data: Dict[str, Any]) -> discord.Embed:
         ),
         colour=GREEN_ACCEPTED,
     )
-    embed.set_footer(text="Resmî Karar Sicili · Official Resolution Register (MC-KS-001)")
+    embed.set_footer(text=f"Resmî Karar Sicili · Official Resolution Register ({CHARTER_CODE})")
     return embed

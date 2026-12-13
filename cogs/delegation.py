@@ -6,8 +6,9 @@ from datetime import datetime, timedelta, timezone
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
+from utils.branding import CHARTER_CODE
 
-logger = logging.getLogger("InternationalDiplomaticBot.Delegation")
+logger = logging.getLogger("LeagueOfNationsBot.Delegation")
 
 from utils.storage import (
     countries_storage,
@@ -18,6 +19,7 @@ from utils.storage import (
     summits_storage,
 )
 from utils.constants import (
+    effective_role_names,
     ROLE_SG,
     ROLE_ADMIN,
     ROLE_GA_PRESIDENT,
@@ -86,7 +88,7 @@ async def ensure_role(
     if existing:
         if role_name in HOISTED_ROLE_NAMES and existing.hoist != desired_hoist:
             try:
-                await existing.edit(hoist=desired_hoist, reason="MC-KS-001 Ayrı Rol Görünümü / Role Hoist")
+                await existing.edit(hoist=desired_hoist, reason=f"{CHARTER_CODE} Ayrı Rol Görünümü / Role Hoist")
             except Exception:
                 pass
         return existing
@@ -119,7 +121,7 @@ def is_secretariat_or_admin(member: discord.Member) -> bool:
         return False
     if member.id == member.guild.owner_id or member.guild_permissions.administrator:
         return True
-    role_names = {r.name for r in member.roles}
+    role_names = effective_role_names(member)
     if role_names & {ROLE_SG, ROLE_ADMIN, "🏛️ MC Genel Sekreteri", "🏛️ Cemiyet Yönetimi & Divan", "Admin"}:
         return True
     rec = delegates_storage.get(str(member.id), {})
@@ -134,7 +136,7 @@ def is_secretary_general_or_admin(member: discord.Member) -> bool:
     perms = getattr(member, "guild_permissions", None)
     if getattr(member, "id", None) == guild.owner_id or bool(getattr(perms, "administrator", False)):
         return True
-    role_names = {r.name for r in member.roles}
+    role_names = effective_role_names(member)
     if role_names & {ROLE_SG, "🏛️ MC Genel Sekreteri"}:
         return True
     rec = delegates_storage.get(str(member.id), {})
@@ -220,7 +222,7 @@ async def _ensure_country_delegation_roles(
                         permissions=discord.Permissions.none(),
                         hoist=False,
                         mentionable=False,
-                        reason="MC-KS-001 Ülke delegasyon rolleri izin eşitlemesi",
+                        reason=f"{CHARTER_CODE} Ülke delegasyon rolleri izin eşitlemesi",
                     )
                 except Exception as exc:
                     logger.warning("Could not normalize country delegation role %s: %s", role_name, exc)
@@ -233,7 +235,7 @@ async def _ensure_country_delegation_roles(
                     colour=discord.Colour(color),
                     hoist=False,
                     mentionable=False,
-                    reason="MC-KS-001 Üyelikte ülke delegasyon rollerini oluştur",
+                    reason=f"{CHARTER_CODE} Üyelikte ülke delegasyon rollerini oluştur",
                 )
             except Exception as exc:
                 logger.warning("Could not create country delegation role %s: %s", role_name, exc)
@@ -415,7 +417,7 @@ async def restore_sticky_roles_for_member(member: discord.Member) -> list[str]:
     if to_add:
         mark_bot_role_op(member.guild.id, member.id)
         try:
-            await member.add_roles(*to_add, reason="MC-KS-001 Yapışkan Rol Sistemi / Sticky Role Restore")
+            await member.add_roles(*to_add, reason=f"{CHARTER_CODE} Yapışkan Rol Sistemi / Sticky Role Restore")
             restored_names = [r.name for r in to_add]
         except Exception:
             pass
@@ -428,7 +430,7 @@ async def restore_sticky_roles_for_member(member: discord.Member) -> list[str]:
         and member.top_role.position < bot_top
     ):
         try:
-            await member.edit(nick=saved_nick, reason="MC-KS-001 Yapışkan İsim / Sticky Nickname Restore")
+            await member.edit(nick=saved_nick, reason=f"{CHARTER_CODE} Yapışkan İsim / Sticky Nickname Restore")
         except Exception:
             pass
 
@@ -484,7 +486,7 @@ async def sync_existing_country_shorts(guild: discord.Guild | None) -> dict:
         if member.nick != new_nick:
             mark_bot_role_op(guild.id, member.id, seconds=15.0)
             try:
-                await member.edit(nick=new_nick, reason="MC-KS-001 Ülke Kısaltması Senkronizasyonu")
+                await member.edit(nick=new_nick, reason=f"{CHARTER_CODE} Ülke Kısaltması Senkronizasyonu")
                 nick_updated.append(f"{uid}:{new_nick}")
             except Exception:
                 nick_skipped.append(f"{member.display_name}->{new_nick}")
@@ -557,7 +559,7 @@ async def _apply_rp_roles(
     if to_remove:
         mark_bot_role_op(guild.id, member.id)
         try:
-            await member.remove_roles(*to_remove, reason="MC-KS-001 Rol Güncelleme / Role Update")
+            await member.remove_roles(*to_remove, reason=f"{CHARTER_CODE} Rol Güncelleme / Role Update")
         except Exception:
             pass
 
@@ -609,7 +611,7 @@ async def _apply_rp_roles(
     if to_add:
         mark_bot_role_op(guild.id, member.id)
         try:
-            await member.add_roles(*to_add, reason="MC-KS-001 Otomatik Rol Atama / Auto Role Assignment")
+            await member.add_roles(*to_add, reason=f"{CHARTER_CODE} Otomatik Rol Atama / Auto Role Assignment")
         except Exception:
             pass
 
@@ -740,13 +742,13 @@ async def _sync_member_country_delegation_roles(
         if live_remove:
             mark_bot_role_op(guild.id, member.id)
             try:
-                await member.remove_roles(*live_remove, reason="MC-KS-001 Ülke delegasyon rolü eşitleme")
+                await member.remove_roles(*live_remove, reason=f"{CHARTER_CODE} Ülke delegasyon rolü eşitleme")
             except Exception as exc:
                 logger.warning("Could not remove stale country delegation roles from %s: %s", uid, exc)
         if live_add:
             mark_bot_role_op(guild.id, member.id)
             try:
-                await member.add_roles(*live_add, reason="MC-KS-001 Ülke delegasyon rolü eşitleme")
+                await member.add_roles(*live_add, reason=f"{CHARTER_CODE} Ülke delegasyon rolü eşitleme")
             except Exception as exc:
                 logger.warning("Could not add country delegation roles to %s: %s", uid, exc)
         try:
@@ -793,13 +795,13 @@ async def _sync_member_country_status_role(
         if to_remove:
             mark_bot_role_op(guild.id, member.id)
             try:
-                await member.remove_roles(*to_remove, reason="MC-KS-001 Ülke Statü Rolü Güncelleme")
+                await member.remove_roles(*to_remove, reason=f"{CHARTER_CODE} Ülke Statü Rolü Güncelleme")
             except Exception:
                 pass
         if target_role and target_role not in member.roles:
             mark_bot_role_op(guild.id, member.id)
             try:
-                await member.add_roles(target_role, reason="MC-KS-001 Ülke Statü Rolü Eşitleme")
+                await member.add_roles(target_role, reason=f"{CHARTER_CODE} Ülke Statü Rolü Eşitleme")
             except Exception:
                 pass
         try:
@@ -908,7 +910,7 @@ async def assign_head_of_delegation(
     *,
     nation_clean: str,
     actor_id: str | int,
-    reason: str = "MC-KS-001 Delege Başkanı Ataması",
+    reason: str = f"{CHARTER_CODE} Delege Başkanı Ataması",
 ) -> dict:
     """Grant Head of Delegation to target within nation_clean, demoting prior same-nation holder to Primary Rep."""
     crec = ensure_country_record(nation_clean)
@@ -1029,7 +1031,7 @@ async def assign_institutional_chair(
             if prev_member and chair_role in prev_member.roles:
                 mark_bot_role_op(guild.id, prev_member.id)
                 try:
-                    await prev_member.remove_roles(chair_role, reason=f"MC-KS-001 Başkanlık Devri ({office_code})")
+                    await prev_member.remove_roles(chair_role, reason=f"{CHARTER_CODE} Başkanlık Devri ({office_code})")
                 except Exception:
                     pass
                 refreshed_prev = await resolve_member(guild, prev_member.id) or prev_member
@@ -1039,7 +1041,7 @@ async def assign_institutional_chair(
         if chair_role not in target.roles:
             mark_bot_role_op(guild.id, target.id)
             try:
-                await target.add_roles(chair_role, reason=f"MC-KS-001 Kurumsal Makam Ataması ({office_code})")
+                await target.add_roles(chair_role, reason=f"{CHARTER_CODE} Kurumsal Makam Ataması ({office_code})")
             except Exception:
                 pass
         try:
@@ -1083,7 +1085,7 @@ async def revoke_institutional_chair(
     if chair_role and chair_role in target.roles:
         mark_bot_role_op(guild.id, target.id)
         try:
-            await target.remove_roles(chair_role, reason=f"MC-KS-001 Kurumsal Görev Sonu ({office_code})")
+            await target.remove_roles(chair_role, reason=f"{CHARTER_CODE} Kurumsal Görev Sonu ({office_code})")
             removed = True
         except Exception:
             pass
@@ -1219,7 +1221,7 @@ def build_sg_appointments_panel(guild: discord.Guild | None = None) -> tuple[dis
         )[:1024],
         inline=False,
     )
-    embed.set_footer(text="MC-KS-001 Genel Sekreterlik Atama Masası · Tek tık buton veya /kurum-ata")
+    embed.set_footer(text=f"{CHARTER_CODE} Genel Sekreterlik Atama Masası · Tek tık buton veya /kurum-ata")
     return embed, SGAppointmentDeskView()
 
 
@@ -1531,7 +1533,7 @@ async def apply_identity_roles(
     if to_remove:
         mark_bot_role_op(guild.id, member.id)
         try:
-            await member.remove_roles(*to_remove, reason="MC-KS-001 Milliyet & Dil Güncelleme")
+            await member.remove_roles(*to_remove, reason=f"{CHARTER_CODE} Milliyet & Dil Güncelleme")
         except Exception:
             pass
 
@@ -1546,7 +1548,7 @@ async def apply_identity_roles(
                 if old:
                     role = old
                     try:
-                        await old.edit(name=rname, reason="MC-KS-001 Milliyet Rolü Standardizasyonu")
+                        await old.edit(name=rname, reason=f"{CHARTER_CODE} Milliyet Rolü Standardizasyonu")
                     except Exception:
                         pass
                     break
@@ -1565,7 +1567,7 @@ async def apply_identity_roles(
     if to_add:
         mark_bot_role_op(guild.id, member.id)
         try:
-            await member.add_roles(*to_add, reason="MC-KS-001 Milliyet & Dil Rolü / Identity Role")
+            await member.add_roles(*to_add, reason=f"{CHARTER_CODE} Milliyet & Dil Rolü / Identity Role")
         except Exception:
             pass
 
@@ -1759,22 +1761,22 @@ def build_signatories_embeds() -> list[discord.Embed]:
     all_sigs = [v for v in signatories_storage.read().values() if isinstance(v, dict)]
     if not all_sigs:
         empty = discord.Embed(
-            title="✍️ EK II — İMZACI DEVLETLER SİCİLİ · CHARTER SIGNATORIES ROLL (MC-KS-001)",
+            title=f"✍️ EK II — İMZACI DEVLETLER SİCİLİ · CHARTER SIGNATORIES ROLL ({CHARTER_CODE})",
             description=(
                 "**🇹🇷 Türkçe:** Milletler Cemiyeti Kuruluş Şartı'nı imzalayıp Genel Sekreterlik onayı alan egemen devletler bu sayfada **otomatik** olarak yayımlanır *(Her devlet yalnızca 1 kez imza atabilir · Md. 6, 7 & 39)*.\n"
-                "**🇬🇧 English:** Sovereign states whose digital signature on the `MC-KS-001` Charter has been ratified appear here **automatically** *(One signature per state · Art. 6, 7 & 39)*.\n\n"
+                f"**🇬🇧 English:** Sovereign states whose digital signature on the `{CHARTER_CODE}` Charter has been ratified appear here **automatically** *(One signature per state · Art. 6, 7 & 39)*.\n\n"
                 "⏳ *Henüz onaylanmış imzacı devlet kaydı bulunmuyor. İmza atmak için `#📜│tuzuk-charter` altındaki **`✍️ Kuruluş Şartı'nı İmzala`** butonunu kullanın.*"
             ),
             colour=0x10B981,
         )
-        empty.set_footer(text="MC-KS-001 · EK II Otomatik İmza Sicili / Live Signatory Roll")
+        empty.set_footer(text=f"{CHARTER_CODE} · EK II Otomatik İmza Sicili / Live Signatory Roll")
         return [empty]
 
     founding_cnt = sum(1 for s in all_sigs if "FOUNDING" in str(s.get("status", "")) or "Kurucu" in str(s.get("tier", "")))
     member_cnt = len(all_sigs) - founding_cnt
     header = (
         "**🇹🇷 Türkçe:** Kuruluş Şartı'nı dijital olarak imzalayıp onaylanan devletlerin resmî sicilidir *(Her devlet 1 kez imza atar; bakan/temsilci değişiklikleri otomatik güncellenir)*.\n"
-        "**🇬🇧 English:** Official Registry of Sovereign Signatories to the `MC-KS-001` League Charter *(1 signature per state)*.\n\n"
+        f"**🇬🇧 English:** Official Registry of Sovereign Signatories to the `{CHARTER_CODE}` League Charter *(1 signature per state)*.\n\n"
         f"📊 **Toplam İmzacı / Total Signed States:** `{len(all_sigs)}` *(🌟 Kurucu / Founding: `{founding_cnt}` · 🏛️ Üye / Member: `{member_cnt}`)*\n"
         "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
     )
@@ -1798,14 +1800,14 @@ def build_signatories_embeds() -> list[discord.Embed]:
             )
         emb = discord.Embed(
             title=(
-                "✍️ EK II — İMZACI DEVLETLER SİCİLİ · CHARTER SIGNATORIES (MC-KS-001)"
+                f"✍️ EK II — İMZACI DEVLETLER SİCİLİ · CHARTER SIGNATORIES ({CHARTER_CODE})"
                 if chunk_idx == 0
                 else f"✍️ EK II — İMZACI DEVLETLER SİCİLİ (Sayfa {chunk_idx // chunk_size + 1})"
             ),
             description="\n".join(lines)[:4000],
             colour=0x10B981,
         )
-        emb.set_footer(text=f"MC-KS-001 Madde 34 & 39 Resmî Arşiv · Güncelleme: {datetime.utcnow().strftime('%d.%m.%Y %H:%M UTC')}")
+        emb.set_footer(text=f"{CHARTER_CODE} Madde 34 & 39 Resmî Arşiv · Güncelleme: {datetime.utcnow().strftime('%d.%m.%Y %H:%M UTC')}")
         embeds.append(emb)
     return embeds
 
@@ -1832,13 +1834,13 @@ def build_charter_footer_panel() -> tuple[discord.Embed, discord.ui.View]:
         ),
         colour=0xD97706,
     )
-    embed.set_footer(text="MC-KS-001 · Sürüm 2.0 · Yapışkan Rol & Yetkili İmza Aktif")
+    embed.set_footer(text=f"{CHARTER_CODE} · Sürüm 2.0 · Yapışkan Rol & Yetkili İmza Aktif")
     return embed, CharterSignPanelView()
 
 
 def build_accreditation_panel() -> tuple[discord.Embed, discord.ui.View]:
     embed = discord.Embed(
-        title="🚪 HOŞ GELDİNİZ · GİRİŞ KAYIT KAPISI · REGISTRATION GATE (MC-KS-001)",
+        title=f"🚪 HOŞ GELDİNİZ · GİRİŞ KAYIT KAPISI · REGISTRATION GATE ({CHARTER_CODE})",
         description=(
             "**🇹🇷 Türkçe · Zorunlu Kayıt & Otomatik Rol Kapısı:**\n"
             "Sunucu odalarını açmak için **`🪪 Kayıt Ol & Rol Al · Register`** butonuna tıklayın:\n"
@@ -1851,7 +1853,7 @@ def build_accreditation_panel() -> tuple[discord.Embed, discord.ui.View]:
         ),
         colour=0x1E3A8A,
     )
-    embed.set_footer(text="Milletler Cemiyeti · Giriş Kayıt Kapısı (Şart İmza Odası Ayrıdır · MC-KS-001)")
+    embed.set_footer(text=f"Milletler Cemiyeti · Giriş Kayıt Kapısı (Şart İmza Odası Ayrıdır · {CHARTER_CODE})")
     return embed, AccreditationGateView()
 
 
@@ -2477,7 +2479,7 @@ class RegistrationStep2View(_SafeErrorView):
         )
 
 
-class CharterAccessionModal(_SafeErrorModal, title="MC-KS-001 Kuruluş Şartı Dijital İmza"):
+class CharterAccessionModal(_SafeErrorModal, title=f"{CHARTER_CODE} Kuruluş Şartı Dijital İmza"):
     country = discord.ui.TextInput(
         label="Devlet Tam Adı (Alfabe) / Full Country Name",
         placeholder="Sadece harflerle ülke adı (Örn: Türkiye Cumhuriyeti)",
@@ -2498,7 +2500,7 @@ class CharterAccessionModal(_SafeErrorModal, title="MC-KS-001 Kuruluş Şartı D
     )
     oath = discord.ui.TextInput(
         label="Şart Beyanı / Charter Oath (EK II)",
-        default="MC-KS-001 (Sürüm 2.0) Kuruluş Şartı'nı devletim adına kabul ve imzalıyorum.",
+        default=f"{CHARTER_CODE} (Sürüm 2.0) Kuruluş Şartı'nı devletim adına kabul ve imzalıyorum.",
         style=discord.TextStyle.paragraph,
         required=True,
         max_length=300,
@@ -2589,7 +2591,7 @@ class CharterAccessionModal(_SafeErrorModal, title="MC-KS-001 Kuruluş Şartı D
 
             approval_ch = find_approval_channel(final_ix.guild, final_ix.channel)
             embed = discord.Embed(
-                title="✍️ ŞART İMZASI & AKREDİTASYON ONAYI · CHARTER ACCESSION (MC-KS-001)",
+                title=f"✍️ ŞART İMZASI & AKREDİTASYON ONAYI · CHARTER ACCESSION ({CHARTER_CODE})",
                 description=(
                     f"**Madde 6, 7 & 39 İncelemesi / Secretariat Review:**\n\n"
                     f"• **Başvuran / Applicant:** <@{user_id}> (`{final_ix.user.name}`)\n"
@@ -2927,7 +2929,7 @@ class ApprovalActionView(_SafeErrorView):
                 duplicate_note = f"\nℹ️ *({existing_sig['nation']} Şartı daha önce imzaladığı için ek imza satırı açılmadı.)*"
             else:
                 all_sigs = signatories_storage.read()
-                sign_id = f"MC-KS-001/SIGN-{len(all_sigs) + 1:03d}"
+                sign_id = f"{CHARTER_CODE}/SIGN-{len(all_sigs) + 1:03d}"
                 sig_record = {
                     "sign_id": sign_id,
                     "nation": pending["nation"],
@@ -3023,8 +3025,8 @@ class ApprovalActionView(_SafeErrorView):
                     "ŞART KATILIMI · CHARTER ACCESSION (MD./ART. 39)",
                     f"{pending['nation']} — Milletler Cemiyeti'ne Katıldı / Joined the League",
                     (
-                        f"**{pending['nation']}**, `MC-KS-001` Kuruluş Şartı'nı dijital olarak imzalayıp onaylandı.\n"
-                        f"*{pending['nation']} has digitally signed the MC-KS-001 Charter and acceded.*"
+                        f"**{pending['nation']}**, `{CHARTER_CODE}` Kuruluş Şartı'nı dijital olarak imzalayıp onaylandı.\n"
+                        f"*{pending['nation']} has digitally signed the {CHARTER_CODE} Charter and acceded.*"
                     ),
                     fields=[
                         ("İmza ID / Sign ID", f"`{sign_id}`", True),
@@ -3463,7 +3465,7 @@ async def _execute_government_fall_interaction(
         member=member,
         rec=rec if isinstance(rec, dict) else None,
         strip_role_names=MANAGED_OFFICE_ROLES - {ROLE_CITIZEN},
-        remove_reason=f"MC-KS-001 Genel Sekreter Kararı · Hükûmet Başkanı Düştü: {reason_clean[:120]}",
+        remove_reason=f"{CHARTER_CODE} Genel Sekreter Kararı · Hükûmet Başkanı Düştü: {reason_clean[:120]}",
         official_title="Hükûmet Başkanı Düştü · Vatandaş",
         sig_official_title="Hükûmet Düştü / Former Head of State",
         sig_status_note=f"Hükûmet Düştü {now_utc.strftime('%d.%m.%Y')}",
@@ -3514,7 +3516,7 @@ async def _execute_government_fall_interaction(
             colour=0xDC2626,
             timestamp=datetime.now(timezone.utc),
         )
-        emb.set_footer(text="MC-KS-001 Genel Sekreterlik Tasarrufu · Yapışkan Rol Güncellendi")
+        emb.set_footer(text=f"{CHARTER_CODE} Genel Sekreterlik Tasarrufu · Yapışkan Rol Güncellendi")
         try:
             await audit_ch.send(embed=emb)
         except Exception:
@@ -3604,7 +3606,7 @@ async def _perform_resignation(interaction: discord.Interaction, full_leave: boo
             mark_bot_role_op(interaction.guild_id, member.id)
             for r in role_strippable:
                 try:
-                    await member.remove_roles(r, reason="MC-KS-001 Kendi İsteğiyle İstifa / Voluntary Resignation")
+                    await member.remove_roles(r, reason=f"{CHARTER_CODE} Kendi İsteğiyle İstifa / Voluntary Resignation")
                     removed_ids.add(r.id)
                 except Exception:
                     pass
@@ -3643,12 +3645,12 @@ async def _perform_resignation(interaction: discord.Interaction, full_leave: boo
             if to_remove:
                 mark_bot_role_op(interaction.guild_id, member.id)
                 try:
-                    await member.remove_roles(*to_remove, reason="MC-KS-001 Kendi İsteğiyle İstifa / Voluntary Resignation")
+                    await member.remove_roles(*to_remove, reason=f"{CHARTER_CODE} Kendi İsteğiyle İstifa / Voluntary Resignation")
                     removed_ids.update(r.id for r in to_remove)
                 except discord.Forbidden:
                     for r in to_remove:
                         try:
-                            await member.remove_roles(r, reason="MC-KS-001 Kendi İsteğiyle İstifa / Voluntary Resignation")
+                            await member.remove_roles(r, reason=f"{CHARTER_CODE} Kendi İsteğiyle İstifa / Voluntary Resignation")
                             removed_ids.add(r.id)
                         except Exception:
                             logger.warning("Could not remove role %s from %s on resignation", r.name, uid)
@@ -3681,7 +3683,7 @@ async def _perform_resignation(interaction: discord.Interaction, full_leave: boo
             member=member,
             rec=rec,
             strip_role_names=AUTHORITY_OFFICE_ROLES - {ROLE_CITIZEN},
-            remove_reason="MC-KS-001 Kendi İsteğiyle İstifa / Voluntary Resignation",
+            remove_reason=f"{CHARTER_CODE} Kendi İsteğiyle İstifa / Voluntary Resignation",
             official_title="Görevim Yok (İstifa Etti)",
             sig_official_title="Görevden İstifa (Vatandaş)",
             sig_status_note=f"İstifa / Resigned {datetime.utcnow().strftime('%d.%m.%Y')}",
@@ -3753,7 +3755,7 @@ def build_resignation_panel() -> tuple[discord.Embed, discord.ui.View]:
         ),
         colour=0xEF4444,
     )
-    embed.set_footer(text="MC-KS-001 Gönüllü İstifa Masası · Yapışkan rol otomatik güncellenir")
+    embed.set_footer(text=f"{CHARTER_CODE} Gönüllü İstifa Masası · Yapışkan rol otomatik güncellenir")
     return embed, ResignationDeskView()
 
 
@@ -3972,7 +3974,7 @@ class DelegationCog(commands.Cog):
                 colour=0xDC2626,
                 timestamp=datetime.now(timezone.utc),
             )
-            emb.set_footer(text="MC-KS-001 Manuel Değişiklik Koruma · Yalnızca Bot Butonları & Kurucu Aytmatov Muaf")
+            emb.set_footer(text=f"{CHARTER_CODE} Manuel Değişiklik Koruma · Yalnızca Bot Butonları & Kurucu Aytmatov Muaf")
             try:
                 await audit_ch.send(embed=emb)
             except Exception:
@@ -4035,13 +4037,13 @@ class DelegationCog(commands.Cog):
         reverted_added: list[str] = []
         if to_remove:
             try:
-                await member.remove_roles(*to_remove, reason="MC-KS-001 Yetkisiz Manuel Rol Alma Engellendi")
+                await member.remove_roles(*to_remove, reason=f"{CHARTER_CODE} Yetkisiz Manuel Rol Alma Engellendi")
                 reverted_removed = [r.name for r in to_remove]
             except Exception:
                 pass
         if to_add:
             try:
-                await member.add_roles(*to_add, reason="MC-KS-001 Yetkisiz Manuel Rol Silme İade Edildi")
+                await member.add_roles(*to_add, reason=f"{CHARTER_CODE} Yetkisiz Manuel Rol Silme İade Edildi")
                 reverted_added = [r.name for r in to_add]
             except Exception:
                 pass
@@ -4115,7 +4117,7 @@ class DelegationCog(commands.Cog):
         attempted_nick = member.nick if after_nick is _AUDIT_MISSING else after_nick
         mark_bot_role_op(guild.id, member.id, seconds=18.0)
         try:
-            await member.edit(nick=expected_nick, reason="MC-KS-001 Yetkisiz Manuel Takma Ad Değişikliği Engellendi")
+            await member.edit(nick=expected_nick, reason=f"{CHARTER_CODE} Yetkisiz Manuel Takma Ad Değişikliği Engellendi")
         except Exception:
             return False
 
@@ -4329,25 +4331,25 @@ class DelegationCog(commands.Cog):
             return
         await restore_sticky_roles_for_member(interaction.user)
 
-    @app_commands.command(name="tuzuk-yayinla", description="Kuruluş Şartı'nı (MC-KS-001) parça parça okunabilir şekilde ve altındaki imza paneliyle yayınlar")
+    @app_commands.command(name="tuzuk-yayinla", description=f"Kuruluş Şartı'nı ({CHARTER_CODE}) parça parça okunabilir şekilde ve altındaki imza paneliyle yayınlar")
     @app_commands.default_permissions(administrator=True)
     @app_commands.describe(kanal="İsteğe bağlı hedef kanal (boş bırakılırsa otomatik #tuzuk-charter kanalına kurulur)")
     async def cmd_publish_charter(self, interaction: discord.Interaction, kanal: discord.TextChannel = None):
         await interaction.response.defer(ephemeral=True)
         target = resolve_panel_channel(interaction.guild, kanal, "tuzuk-charter", interaction.channel)
         status = await sync_charter_pages(interaction.guild, target)
-        await interaction.followup.send(f"✅ MC-KS-001 Kuruluş Şartı (9 sayfa + EK II imza masası) {target.mention} kanalına ayarlandı (`{status}`).", ephemeral=True)
+        await interaction.followup.send(f"✅ {CHARTER_CODE} Kuruluş Şartı (9 sayfa + EK II imza masası) {target.mention} kanalına ayarlandı (`{status}`).", ephemeral=True)
 
-    @app_commands.command(name="akreditasyon-masasi-kur", description="MC-KS-001 Giriş Kayıt Kapısı ve Yapışkan Rol masasını kurar (Yönetici)")
+    @app_commands.command(name="akreditasyon-masasi-kur", description=f"{CHARTER_CODE} Giriş Kayıt Kapısı ve Yapışkan Rol masasını kurar (Yönetici)")
     @app_commands.default_permissions(administrator=True)
     @app_commands.describe(kanal="İsteğe bağlı hedef kanal (boş bırakılırsa otomatik #kayit-masasi-register kanalına kurulur)")
     async def cmd_setup_accreditation(self, interaction: discord.Interaction, kanal: discord.TextChannel = None):
         target = resolve_panel_channel(interaction.guild, kanal, "akreditasyon-accreditation", interaction.channel)
         embed, view = build_accreditation_panel()
         st = await upsert_panel_message(target, ["🚪 HOŞ GELDİNİZ", "🏛️ HOŞ GELDİNİZ", "🏛️ AKREDİTASYON", "🏛️ MİLLETLER CEMİYETİ · KURULUŞ ŞARTI"], embed, view)
-        await interaction.response.send_message(f"✅ MC-KS-001 Giriş Kayıt Kapısı {target.mention} kanalında güncellendi (`{st}`).", ephemeral=True)
+        await interaction.response.send_message(f"✅ {CHARTER_CODE} Giriş Kayıt Kapısı {target.mention} kanalında güncellendi (`{st}`).", ephemeral=True)
 
-    @app_commands.command(name="sicil-listesi", description="EK II — Kuruluş Şartı'nı (MC-KS-001) imzalayan Kurucu ve Üye Devletler Sicilini gösterir")
+    @app_commands.command(name="sicil-listesi", description=f"EK II — Kuruluş Şartı'nı ({CHARTER_CODE}) imzalayan Kurucu ve Üye Devletler Sicilini gösterir")
     async def cmd_signatory_registry(self, interaction: discord.Interaction):
         embeds = build_signatories_embeds()
         await interaction.response.send_message(embed=embeds[0])
@@ -4586,7 +4588,7 @@ class DelegationCog(commands.Cog):
             value="\n".join(ratified_titles[:10]) if ratified_titles else "*Yok / None.*",
             inline=False,
         )
-        embed.set_footer(text="Milletler Cemiyeti · League of Nations Country Dossier (MC-KS-001)")
+        embed.set_footer(text=f"Milletler Cemiyeti · League of Nations Country Dossier ({CHARTER_CODE})")
         await interaction.response.send_message(embed=embed)
 
     @app_commands.command(name="delege-bilgi", description="Bir temsilcinin Cemiyet diplomatik sicilini görüntüler")
@@ -4596,7 +4598,7 @@ class DelegationCog(commands.Cog):
 
         if not data:
             return await interaction.response.send_message(
-                f"ℹ️ <@{target.id}> henüz MC-KS-001 akreditasyon kaydı tamamlamamış.",
+                f"ℹ️ <@{target.id}> henüz {CHARTER_CODE} akreditasyon kaydı tamamlamamış.",
                 ephemeral=True,
             )
 
@@ -4609,7 +4611,7 @@ class DelegationCog(commands.Cog):
                 f"• **Görev / Role:** `{data.get('official_title', 'Temsilci')}` (`{data.get('office_code')}`)\n"
                 f"• **Atanan Discord Rolü:** `{data.get('office_role_name', data.get('office'))}`\n"
                 + (f"• **Milliyet & Dil / Identity:** {data.get('identity_summary')}\n" if data.get("identity_summary") else "")
-                + (f"• **MC-KS-001 İmza No:** `{data.get('sign_id')}`\n" if data.get("sign_id") else "")
+                + (f"• **{CHARTER_CODE} İmza No:** `{data.get('sign_id')}`\n" if data.get("sign_id") else "")
                 + f"• **Kayıt Tarihi:** `{data.get('registered_at', 'N/A')[:10]}`"
             ),
             colour=0x1E3A8A,

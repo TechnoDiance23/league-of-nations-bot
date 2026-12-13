@@ -10,6 +10,7 @@ from utils.storage import (
     embassies_storage,
 )
 from utils.constants import can_member_represent_state_diplomacy
+from utils.branding import community_label
 from utils.un_gazette import (
     get_country_record,
     save_country_record,
@@ -295,7 +296,7 @@ class EmbassiesCog(commands.Cog):
                 title=f"🛂 {nation.upper()} KONSOLOSLUĞU",
                 description=(
                     f"**{nation}** Konsolosluğu hizmete açılmıştır.\n\n"
-                    f"• Oyun içi (`parlamentum.org`) vatandaşlık, vize, çalışma izni veya **deport/sınır dışı** durumlarınızı buradan doğrudan yazarak konsolosluğa bildirebilirsiniz.\n"
+                    f"• Oyun içi (`{community_label('oyun')}`) vatandaşlık, vize, çalışma izni veya **deport/sınır dışı** durumlarınızı buradan doğrudan yazarak konsolosluğa bildirebilirsiniz.\n"
                     f"**Açan Yetkili:** <@{interaction.user.id}>"
                 ),
                 colour=0x1E3A8A,

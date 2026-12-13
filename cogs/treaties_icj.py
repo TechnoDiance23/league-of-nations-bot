@@ -6,6 +6,7 @@ from discord.ext import commands
 
 from utils.storage import delegates_storage, treaties_storage, icj_storage, precedents_storage, prosecution_storage, gazette_storage
 from utils.constants import (
+    effective_role_names,
     ROLE_ADMIN,
     ROLE_CHIEF_PROSECUTOR,
     ROLE_ICJ_PRESIDENT,
@@ -25,6 +26,7 @@ from utils.un_gazette import (
     upsert_panel_message,
     move_court_verdict_to_archive,
 )
+from utils.branding import CHARTER_CODE
 
 TREATY_TYPES = {
     "trade": ("📦 Serbest Ticaret · Free Trade Pact", 0xD97706),
@@ -109,7 +111,7 @@ def build_precedent_embed(prec: dict) -> discord.Embed:
             inline=False,
         )
     cites = int(prec.get("citations", 0) or 0)
-    embed.set_footer(text=f"MC-KS-001 Yargı İçtihadı · Atıf: {cites} | {prec.get('created_at', '-')}")
+    embed.set_footer(text=f"{CHARTER_CODE} Yargı İçtihadı · Atıf: {cites} | {prec.get('created_at', '-')}")
     return embed
 
 
@@ -252,7 +254,7 @@ async def register_precedent(
 def _is_icj_or_admin(member: discord.Member) -> bool:
     if member.guild_permissions.administrator:
         return True
-    if {r.name for r in member.roles} & {ROLE_SG, ROLE_ADMIN, ROLE_ICJ_PRESIDENT, ROLE_JUDGE, "⚖️ Uluslararası Yargı Divanı Yargıcı"}:
+    if effective_role_names(member) & {ROLE_SG, ROLE_ADMIN, ROLE_ICJ_PRESIDENT, ROLE_JUDGE, "⚖️ Uluslararası Yargı Divanı Yargıcı"}:
         return True
     rec = delegates_storage.get(str(member.id), {})
     return rec.get("office_code") in {"UYD", "DB", "SG"}
@@ -262,7 +264,7 @@ def _is_prosecutor_or_admin(member: discord.Member) -> bool:
     """Return True if member holds Chief Prosecutor (BSV), Prosecutor (SVC), SG, or Admin authority."""
     if member.guild_permissions.administrator:
         return True
-    if {r.name for r in member.roles} & {ROLE_SG, ROLE_ADMIN, ROLE_CHIEF_PROSECUTOR, ROLE_PROSECUTOR}:
+    if effective_role_names(member) & {ROLE_SG, ROLE_ADMIN, ROLE_CHIEF_PROSECUTOR, ROLE_PROSECUTOR}:
         return True
     rec = delegates_storage.get(str(member.id), {})
     return rec.get("office_code") in {"BSV", "SVC", "SG"}
@@ -271,7 +273,7 @@ def _is_prosecutor_or_admin(member: discord.Member) -> bool:
 def _is_secretariat_or_spokesperson(member: discord.Member) -> bool:
     if member.guild_permissions.administrator:
         return True
-    if {r.name for r in member.roles} & {ROLE_SG, ROLE_ADMIN, ROLE_SPOKESPERSON, "📰 Cemiyet Sözcüsü"}:
+    if effective_role_names(member) & {ROLE_SG, ROLE_ADMIN, ROLE_SPOKESPERSON, "📰 Cemiyet Sözcüsü"}:
         return True
     rec = delegates_storage.get(str(member.id), {})
     return rec.get("office_code") in {"SG", "DSG", "GKB", "GKB-V", "Spokesperson"}
@@ -624,11 +626,11 @@ def build_treaty_panel() -> tuple[discord.Embed, discord.ui.View]:
     embed = discord.Embed(
         title="📜 ANTLAŞMALAR & İMZA MASASI · TREATIES & SIGNING DESK",
         description=(
-            "**🇹🇷 Türkçe (MC-KS-001 Madde 29–31):**\n"
+            f"**🇹🇷 Türkçe ({CHARTER_CODE} Madde 29–31):**\n"
             "• **`📜 Yeni Antlaşma · Propose Treaty`** butonuna basarak Ticaret, İttifak, Saldırmazlık, Barış veya Çok Taraflı Konvansiyon taslağı açabilirsiniz.\n"
             "• **İmza Yetkisi:** Antlaşma sunma, **`✍️ İmzala`**, **`📜 Onayla`** ve **`🚪 Çekil`** işlemleri yalnızca **👑 Devlet Başkanı** veya **🌐 Dışişleri Bakanı** tarafından yapılabilir.\n"
             "• İmzalar otomatik olarak **Resmî Gazete** ve **Ülke Karnesi**'ne işlenir.\n\n"
-            "**🇬🇧 English (MC-KS-001 Articles 29–31):**\n"
+            f"**🇬🇧 English ({CHARTER_CODE} Articles 29–31):**\n"
             "• Click **`📜 Yeni Antlaşma · Propose Treaty`** below to draft a Trade, Alliance, Non-Aggression, Peace, or Multilateral Convention.\n"
             "• **Signing Authority:** Proposing, **`✍️ Sign`**, **`📜 Ratify`**, and **`🚪 Withdraw`** are restricted to **👑 Head of State** or **🌐 Foreign Minister**."
         ),
@@ -685,7 +687,7 @@ class ICJBriefRequestModal(discord.ui.Modal, title="Savunma & Delil İste · Cou
                     f"• **Yargıç / Presiding Judge:** <@{interaction.user.id}>\n"
                     f"• **Muhatap / Party:** **{case['summons_target']}**\n"
                     f"• **İstenen Savunma & Somut Belgeler:** {case['summons_note']}\n"
-                    "*Not (`MC-KS-001 Md. 27/2`): Yalnızca net, kesintisiz ekran görüntüleri ve yetkili resmî senetler delil sayılır.*"
+                    f"*Not (`{CHARTER_CODE} Md. 27/2`): Yalnızca net, kesintisiz ekran görüntüleri ve yetkili resmî senetler delil sayılır.*"
                 )
             except Exception:
                 pass
@@ -797,7 +799,7 @@ def build_icj_case_embed(case: dict, *, plaintiff_uid: int | None = None) -> dis
             inline=False,
         )
     src_inq = f" · Kaynak Soruşturma: {case['prosecution_ref']}" if case.get("prosecution_ref") else ""
-    embed.set_footer(text=f"MC-KS-001 Madde 23–28{src_inq} · Açılış: {case.get('created_at', '-')}")
+    embed.set_footer(text=f"{CHARTER_CODE} Madde 23–28{src_inq} · Açılış: {case.get('created_at', '-')}")
     return embed
 
 
@@ -884,7 +886,7 @@ class ICJPrecedentModal(discord.ui.Modal, title="Emsal Karar İlanı · Court Pr
     rationale_input = discord.ui.TextInput(
         label="Divan Gerekçesi & Kapsamı / Rationale",
         style=discord.TextStyle.paragraph,
-        placeholder="Kararın Şart maddeleri (MC-KS-001) ve uygulama şartları...",
+        placeholder=f"Kararın Şart maddeleri ({CHARTER_CODE}) ve uygulama şartları...",
         required=False,
         max_length=1000,
     )
@@ -1324,7 +1326,7 @@ class ICJPanelView(discord.ui.View):
     async def btn_court_guide(self, interaction: discord.Interaction, _button: discord.ui.Button):
         pres, judges = _collect_court_bench(interaction.guild)
         emb = discord.Embed(
-            title="📜 DİVAN USULÜ, DELİL ŞARTI & YARGI HEYETİ (MC-KS-001 Md. 23–28)",
+            title=f"📜 DİVAN USULÜ, DELİL ŞARTI & YARGI HEYETİ ({CHARTER_CODE} Md. 23–28)",
             description=(
                 "**👨‍⚖️ Görevli Yargı Heyeti:**\n"
                 f"• **Divan Başkanı:** {', '.join(pres) or '*Genel Sekreterlik / Seçimle Atanır*'}\n"
@@ -1353,7 +1355,7 @@ def build_icj_panel(guild: discord.Guild | None = None) -> tuple[discord.Embed, 
     active_precs = _list_precedents()
     latest_prec_note = f" *(Son: `{active_precs[0]['id']}`)*" if active_precs else ""
     embed = discord.Embed(
-        title="⚖️ ULUSLARARASI YARGI DİVANI · INTERNATIONAL COURT (MC-KS-001)",
+        title=f"⚖️ ULUSLARARASI YARGI DİVANI · INTERNATIONAL COURT ({CHARTER_CODE})",
         description=(
             "**🇹🇷 Türkçe · Bağımsız Yargı & Savcılık Sistemi (Madde 23–28):**\n"
             "• **1) Dava & İddianame:** Devlet yetkilileri **`⚖️ Yeni Dava Aç`** ile başvurur; **Cemiyet Savcılığı** da kamu adına iddianame sunup mütalaa verebilir.\n"
@@ -1459,7 +1461,7 @@ def build_chambers_panel(guild: discord.Guild | None = None) -> tuple[discord.Em
         value=f"Aktif Dava: `{pending_count}` · Arşiv Hüküm: `{closed_count}` · Yürürlükteki Emsal: `{prec_count}`",
         inline=False,
     )
-    embed.set_footer(text="MC-KS-001 Altıncı Bölüm · Bağımsız Yargı Ofisi & Emsal İçtihat (Madde 23–28)")
+    embed.set_footer(text=f"{CHARTER_CODE} Altıncı Bölüm · Bağımsız Yargı Ofisi & Emsal İçtihat (Madde 23–28)")
     return embed, ICJChambersPanelView()
 
 
@@ -1963,7 +1965,7 @@ def build_prosecution_panel(guild: discord.Guild | None = None) -> tuple[discord
     embed = discord.Embed(
         title="📜 SAVCILIK MAKAMI & SORUŞTURMA BÜROSU · PROSECUTION CHAMBERS",
         description=(
-            "Milletler Cemiyeti adına Şart (`MC-KS-001`) ve antlaşma ihlallerini resen veya şikâyet üzerine soruşturan **kamu iddia makamıdır**.\n\n"
+            f"Milletler Cemiyeti adına Şart (`{CHARTER_CODE}`) ve antlaşma ihlallerini resen veya şikâyet üzerine soruşturan **kamu iddia makamıdır**.\n\n"
             "• **1) Soruşturma (`SAV-YYYY/XXX`):** **`📁 Soruşturma Başlat`** veya `/sorusturma-ac` ile gizli ön soruşturma başlatıp ifade/delil toplayın.\n"
             f"• **2) İddianame & Mütalaa:** Yeterli delil oluştuğunda dosyayı {court_ch.mention if court_ch else '`#⚖️│yargi-divani-icj-court`'} salonuna **`⚖️ İddianame`** ile sevk edin veya açık davalara **`📜 Savcılık Mütalaası`** sunun.\n"
             f"• **3) Denetim Kaydı & Kuvvetler Ayrılığı:** {audit_ch.mention if audit_ch else '`#🛡️│denetim-kaydi-audit-log`'} ihlallerini inceleyebilirsiniz; ancak hüküm yetkisi yalnızca bağımsız Divan Yargıçlarına aittir."
@@ -1973,7 +1975,7 @@ def build_prosecution_panel(guild: discord.Guild | None = None) -> tuple[discord
     embed.add_field(name="⚖️ Cemiyet Başsavcısı (`BSV`)", value=", ".join(chiefs) or "*Atama Bekleniyor (`/kurum-ata`)*", inline=True)
     embed.add_field(name="📜 Cemiyet Savcıları (`SVC`)", value=", ".join(prosecutors) or "*Atama Bekleniyor (`/kurum-ata`)*", inline=True)
     embed.add_field(name="📊 Soruşturma Sicili", value=f"Açık Dosya: `{active_cnt}` · Sevk / Kapatılan: `{closed_cnt}`", inline=False)
-    embed.set_footer(text="MC-KS-001 Cemiyet Başsavcılığı · Bağımsız İddia Makamı")
+    embed.set_footer(text=f"{CHARTER_CODE} Cemiyet Başsavcılığı · Bağımsız İddia Makamı")
     return embed, ProsecutionPanelView()
 
 

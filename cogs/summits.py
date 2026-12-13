@@ -16,6 +16,7 @@ from utils.storage import (
     treaties_storage,
 )
 from utils.constants import (
+    effective_role_names,
     LEADERSHIP_ROLES,
     ROLE_ADMIN,
     ROLE_COUNCIL_CHAIR,
@@ -115,7 +116,7 @@ def is_summit_convener(member) -> bool:
         getattr(perms, "administrator", False) or getattr(perms, "manage_channels", False)
     ):
         return True
-    if {r.name for r in member.roles} & set(SUMMIT_LEADERSHIP_NAMES):
+    if effective_role_names(member) & set(SUMMIT_LEADERSHIP_NAMES):
         return True
     rec = delegates_storage.get(str(member.id), {})
     return isinstance(rec, dict) and rec.get("office_code") in {"SG", "DSG", "GKB", "GKB-V", "ŞB"}

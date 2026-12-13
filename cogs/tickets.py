@@ -7,7 +7,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from utils.storage import delegates_storage, tickets_storage
-from utils.constants import ROLE_SG, ROLE_ADMIN, ROLE_JUDGE, ROLE_FOUNDING, ROLE_MODERATOR, resolve_panel_channel
+from utils.constants import effective_role_names, ROLE_SG, ROLE_ADMIN, ROLE_JUDGE, ROLE_FOUNDING, ROLE_MODERATOR, resolve_panel_channel
 from utils.un_gazette import upsert_panel_message
 from cogs.delegation import resolve_member
 
@@ -61,12 +61,12 @@ def _is_ticket_staff(member: discord.Member) -> bool:
     rec = delegates_storage.get(str(member.id), {})
     if rec.get("office_code") in {"SG", "DSG", "GKB", "GKB-V", "UYD"}:
         return True
-    role_names = {r.name for r in member.roles}
+    role_names = effective_role_names(member)
     return bool(role_names & (set(STAFF_ROLE_NAMES) | set(JUDGE_ROLE_NAMES)))
 
 
 def _badge_for_member(member: discord.Member) -> str:
-    role_names = {r.name for r in member.roles}
+    role_names = effective_role_names(member)
     rec = delegates_storage.get(str(member.id), {})
     office_code = rec.get("office_code")
     if office_code in {"SG", "DSG"} or ROLE_SG in role_names or "🏛️ MC Genel Sekreteri" in role_names:

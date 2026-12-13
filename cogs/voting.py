@@ -6,6 +6,7 @@ from discord.ext import commands, tasks
 
 from utils.storage import votes_storage, resolutions_storage, delegates_storage
 from utils.constants import (
+    effective_role_names,
     ROLE_ADMIN,
     ROLE_COUNCIL_CHAIR,
     ROLE_GA_PRESIDENT,
@@ -30,6 +31,7 @@ from cogs.delegation import (
     assign_institutional_chair,
     resolve_member,
 )
+from utils.branding import CHARTER_CODE
 
 DURATIONS = {
     "1m": ("⚡ 1 Dk (Hızlı)", 60),
@@ -76,7 +78,7 @@ def can_manage_vote(member: discord.Member, author_id: str) -> bool:
     mid = getattr(member, "id", None)
     if (mid is not None and str(mid) == str(author_id)) or getattr(getattr(member, "guild_permissions", None), "administrator", False):
         return True
-    if {r.name for r in getattr(member, "roles", ())} & {ROLE_SG, ROLE_GA_PRESIDENT, ROLE_COUNCIL_CHAIR, ROLE_ADMIN}:
+    if effective_role_names(member) & {ROLE_SG, ROLE_GA_PRESIDENT, ROLE_COUNCIL_CHAIR, ROLE_ADMIN}:
         return True
     rec = delegates_storage.get(str(mid), {}) if mid is not None else {}
     return rec.get("office_code") in {"SG", "DSG", "GKB", "GKB-V", "ŞB"}
@@ -85,7 +87,7 @@ def can_manage_vote(member: discord.Member, author_id: str) -> bool:
 def _can_launch_election(member: discord.Member, office_key: str) -> bool:
     if can_manage_vote(member, ""):
         return True
-    role_names = {r.name for r in getattr(member, "roles", ())}
+    role_names = effective_role_names(member)
     rec = delegates_storage.get(str(member.id), {}) or {}
     if office_key == "HEAD_DEL":
         return can_member_vote_for_state(member, rec)
@@ -968,13 +970,13 @@ def build_voting_panel() -> tuple[discord.Embed, discord.ui.View]:
     embed = discord.Embed(
         title="🏛️ GENEL KURUL OYLAMA MASASI · ASSEMBLY VOTING DESK",
         description=(
-            "**🇹🇷 Türkçe (MC-KS-001 Madde 13–18):**\n"
+            f"**🇹🇷 Türkçe ({CHARTER_CODE} Madde 13–18):**\n"
             "• **Delegeler & Bireysel Oy:** Genel Kurul'da yalnızca akredite **delegeler ve temsilciler** yazıp oy verebilir *(her delege 1 kişiyi temsil eder)*.\n"
             "• **Eşit Devlet Oyu (1 Devlet = 1 Oy):** Atanmış **Delege Başkanı (`Del.B.`)** varsa devlet oyunu o kullanır; "
             "Delege Başkanı seçemeyen veya aralarında karar bildirip bildirmeyen devletlerden yetkili **1 delegenin** verdiği oy ülkenin oyu sayılır.\n"
             "• **Yeter Sayı:** Usul önergesi salt çoğunluk (**1/2**); yaptırım ve tüzük değişiklikleri **2/3 çoğunluk** iledir.\n"
             "• **Seçimler (`🗳️ Başkanlık & Delege Seçimi`):** **Genel Kurul Başkanı**, **Şûra Başkanı**, **Divan Başkanı** ve **Ülke Delege Başkanı** seçilir; kazananın rolü otomatik tanımlanır.\n\n"
-            "**🇬🇧 English (MC-KS-001 Articles 13–18):**\n"
+            f"**🇬🇧 English ({CHARTER_CODE} Articles 13–18):**\n"
             "• **Delegates:** Only accredited **delegates & representatives** may write and vote in the Assembly *(1 delegate = 1 person)*.\n"
             "• **1 State = 1 Equal Vote:** If a state has a registered **Head of Delegation (`Del.B.`)**, they cast the state vote; "
             "otherwise, any **1 authorized delegate** casting a vote counts as that country's official vote."

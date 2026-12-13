@@ -24,7 +24,7 @@ from utils.un_gazette import countries_storage, normalize_country_key
 from utils.un_gazette import publish_to_gazette
 
 
-log = logging.getLogger("InternationalDiplomaticBot.Ambassadors")
+log = logging.getLogger("LeagueOfNationsBot.Ambassadors")
 PROTECTION_PERIOD = timedelta(days=14)
 ACTIVE_STATUSES = {"active"}
 

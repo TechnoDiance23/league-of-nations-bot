@@ -1,9 +1,14 @@
 """Shared constants, bilingual labels, role definitions, and free-text duty classifier."""
 
+import logging
 import re
 
+from utils.config import get_config, guild_config
+
+log = logging.getLogger("LeagueOfNationsBot.Constants")
+
 # (new_name, color, legacy_aliases)
-ROLE_SPECS = [
+_BASE_ROLE_SPECS = [
     ("🏛️ Genel Sekreter · Secretary-General", 0xD97706, ["🏛️ MC Genel Sekreteri"]),
     ("🏛️ Cemiyet Yönetimi · Staff & Council", 0x1E3A8A, ["🏛️ Cemiyet Yönetimi & Divan"]),
     ("⚖️ Divan Yargıcı · ICJ Judge", 0x6D28D9, ["⚖️ Uluslararası Yargı Divanı Yargıcı"]),
@@ -36,6 +41,39 @@ ROLE_SPECS = [
     ("⚖️ Cemiyet Başsavcısı · Chief Prosecutor", 0x991B1B, ["⚖️ Başsavcı", "Başsavcı", "Chief Prosecutor"]),
     ("📜 Cemiyet Savcısı · Prosecutor", 0xDC2626, ["📜 Savcı", "Savcı", "Prosecutor"]),
 ]
+
+# Stable configuration keys for ROLE_SPECS, in the same order.
+ROLE_KEYS = [
+    "secretary_general", "staff", "judge", "founding_state", "member_state",
+    "head_of_state", "foreign_minister", "interior_minister", "economy_minister",
+    "defense_minister", "cabinet_minister", "mp", "primary_rep", "alternate_rep",
+    "ambassador", "consulate", "spokesperson", "observer", "press", "citizen",
+    "suspended", "verified", "assembly_president", "council_chair", "icj_president",
+    "head_of_delegation", "moderator", "summit_claimant", "summit_respondent",
+    "chief_prosecutor", "prosecutor",
+]
+assert len(ROLE_KEYS) == len(_BASE_ROLE_SPECS)
+
+
+def _apply_role_name_overrides(specs, overrides):
+    """Apply deployment-wide role renames; old names become legacy aliases so
+    ``/otomatik-kurulum`` renames existing roles instead of duplicating them."""
+    unknown = set(overrides) - set(ROLE_KEYS)
+    if unknown:
+        log.warning("Unknown role keys in roles.names config: %s", ", ".join(sorted(unknown)))
+    result = []
+    for key, (name, colour, aliases) in zip(ROLE_KEYS, specs):
+        new_name = overrides.get(key)
+        if new_name and new_name != name:
+            result.append((new_name, colour, [name, *aliases]))
+        else:
+            result.append((name, colour, list(aliases)))
+    return result
+
+
+ROLE_SPECS = _apply_role_name_overrides(_BASE_ROLE_SPECS, get_config()["roles"].get("names") or {})
+ROLE_BY_KEY = {key: spec[0] for key, spec in zip(ROLE_KEYS, ROLE_SPECS)}
+_ROLE_ALIASES_BY_NAME = {spec[0]: tuple(spec[2]) for spec in ROLE_SPECS}
 
 ROLE_SG = ROLE_SPECS[0][0]
 ROLE_ADMIN = ROLE_SPECS[1][0]
@@ -199,6 +237,46 @@ LANG_CHANNEL_IDENTITY_CODES = {
     "ru": ["ru", "ua"],
     "de": ["de"],
 }
+
+
+def pinned_role_ids(guild_id) -> dict[str, int]:
+    """Map canonical role names to the role IDs pinned in ``guilds.<id>.role_ids``."""
+    pins = {}
+    for key, role_id in (guild_config(guild_id).get("role_ids") or {}).items():
+        name = ROLE_BY_KEY.get(key)
+        if name is None:
+            log.warning("Unknown role key %r in guilds.%s.role_ids", key, guild_id)
+            continue
+        try:
+            rid = int(role_id)
+        except (TypeError, ValueError):
+            log.warning("Invalid role id for %r in guilds.%s.role_ids", key, guild_id)
+            continue
+        pins[name] = rid
+        # Legacy names of a pinned role must resolve to the same role as well.
+        for alias in _ROLE_ALIASES_BY_NAME.get(name, ()):
+            pins.setdefault(alias, rid)
+    return pins
+
+
+def effective_role_names(member) -> set[str]:
+    """Return the member's role names used for authority checks.
+
+    Authority is granted by role *name*. When a guild pins a role ID for a
+    canonical role (``guilds.<id>.role_ids``), a different role that merely
+    carries the same name is ignored, so look-alike roles cannot grant powers.
+    """
+    roles = getattr(member, "roles", None) or ()
+    guild = getattr(member, "guild", None)
+    pins = pinned_role_ids(getattr(guild, "id", None)) if guild is not None else {}
+    names = set()
+    for role in roles:
+        name = getattr(role, "name", str(role))
+        pinned = pins.get(name)
+        if pinned is not None and getattr(role, "id", None) != pinned:
+            continue
+        names.add(name)
+    return names
 
 
 def format_identity_summary(codes: list[str]) -> str:
@@ -366,7 +444,7 @@ def can_member_sign_for_state(member, rec: dict | None = None) -> bool:
     if isinstance(rec, dict) and rec.get("office_code") in SIGNATORY_OFFICE_CODES:
         return True
     roles = getattr(member, "roles", None) or ()
-    return bool({getattr(r, "name", str(r)) for r in roles} & SIGNATORY_ROLE_NAMES)
+    return bool(effective_role_names(member) & SIGNATORY_ROLE_NAMES)
 
 
 def can_member_vote_for_state(member, rec: dict | None = None) -> bool:
@@ -374,7 +452,7 @@ def can_member_vote_for_state(member, rec: dict | None = None) -> bool:
     if isinstance(rec, dict) and rec.get("office_code") in VOTING_AUTHORIZED_OFFICE_CODES:
         return True
     roles = getattr(member, "roles", None) or ()
-    return bool({getattr(r, "name", str(r)) for r in roles} & VOTING_AUTHORIZED_ROLE_NAMES)
+    return bool(effective_role_names(member) & VOTING_AUTHORIZED_ROLE_NAMES)
 
 
 def can_member_appoint_head_of_delegation(member, rec: dict | None = None) -> bool:
@@ -382,7 +460,7 @@ def can_member_appoint_head_of_delegation(member, rec: dict | None = None) -> bo
     if isinstance(rec, dict) and rec.get("office_code") in {"Pres.", "MP"}:
         return True
     roles = getattr(member, "roles", None) or ()
-    return bool({ROLE_PRESIDENT, ROLE_MP} & {getattr(r, "name", str(r)) for r in roles})
+    return bool({ROLE_PRESIDENT, ROLE_MP} & effective_role_names(member))
 
 
 def can_member_speak_in_assembly(member, rec: dict | None = None) -> bool:
@@ -390,7 +468,7 @@ def can_member_speak_in_assembly(member, rec: dict | None = None) -> bool:
     if isinstance(rec, dict) and rec.get("office_code") in PARLIAMENTARY_SPEAKER_CODES:
         return True
     roles = getattr(member, "roles", None) or ()
-    return bool({getattr(r, "name", str(r)) for r in roles} & set(SPEAKER_ROLES))
+    return bool(effective_role_names(member) & set(SPEAKER_ROLES))
 
 
 def can_member_represent_state_diplomacy(
@@ -412,7 +490,7 @@ def can_member_represent_state_diplomacy(
     if isinstance(rec, dict) and rec.get("office_code") in allowed_codes:
         return True
     roles = getattr(member, "roles", None) or ()
-    return bool({getattr(r, "name", str(r)) for r in roles} & allowed_roles)
+    return bool(effective_role_names(member) & allowed_roles)
 
 
 _INVALID_PLACEHOLDERS = {

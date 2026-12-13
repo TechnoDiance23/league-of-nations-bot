@@ -6,6 +6,7 @@ from typing import Dict, Any, List
 
 from utils.storage import assembly_storage, delegates_storage
 from utils.constants import (
+    effective_role_names,
     ROLE_ADMIN,
     ROLE_COUNCIL_CHAIR,
     ROLE_GA_PRESIDENT,
@@ -22,7 +23,7 @@ def _is_assembly_chair(member: discord.Member) -> bool:
         return False
     if member.guild_permissions.administrator or member.guild_permissions.manage_guild:
         return True
-    if {r.name for r in member.roles} & {ROLE_SG, ROLE_GA_PRESIDENT, ROLE_COUNCIL_CHAIR, ROLE_ADMIN}:
+    if effective_role_names(member) & {ROLE_SG, ROLE_GA_PRESIDENT, ROLE_COUNCIL_CHAIR, ROLE_ADMIN}:
         return True
     rec = delegates_storage.get(str(member.id), {})
     return rec.get("office_code") in {"SG", "DSG", "GKB", "GKB-V", "ŞB"}

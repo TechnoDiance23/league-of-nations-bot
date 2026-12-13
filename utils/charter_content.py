@@ -1,14 +1,15 @@
 """Complete readable MC-KS-001 (Sürüm 2.0) League of Nations Charter split into Discord embed pages."""
 import discord
+from utils.branding import CHARTER_CODE
 
 CHARTER_PAGES: list[tuple[str, str, int]] = [
     (
-        "📜 MİLLETLER CEMİYETİ KURULUŞ ŞARTI · ÖN SÖZ (MC-KS-001 v2.0)",
+        f"📜 MİLLETLER CEMİYETİ KURULUŞ ŞARTI · ÖN SÖZ ({CHARTER_CODE} v2.0)",
         (
             "**TEŞKİLAT TÜZÜĞÜ VE DAİMÎ İÇTÜZÜĞÜ**\n"
             "*ULUSLARARASI KURULUŞ ANTLAŞMASI · Kurucu Devletlerin Ortak İradesiyle*\n"
             "🇹🇷 **Türkçe** · 🇬🇧 **English** · 🇪🇸 **Español** · 🇮🇹 **Italiano**\n"
-            "`Belge No: MC-KS-001` · `Sürüm: 2.0` · `Kurucu Konferans`\n\n"
+            f"`Belge No: {CHARTER_CODE}` · `Sürüm: 2.0` · `Kurucu Konferans`\n\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
             "**ÖN SÖZ / PREAMBLE**\n\n"
             "İşbu Şart'a taraf olan devletler;\n"
@@ -204,6 +205,6 @@ def build_charter_page_embeds() -> list[discord.Embed]:
     total = len(CHARTER_PAGES)
     for idx, (title, body, color) in enumerate(CHARTER_PAGES, start=1):
         emb = discord.Embed(title=title, description=body, colour=color)
-        emb.set_footer(text=f"MC-KS-001 · Sürüm 2.0 · Sayfa / Page {idx}/{total}")
+        emb.set_footer(text=f"{CHARTER_CODE} · Sürüm 2.0 · Sayfa / Page {idx}/{total}")
         embeds.append(emb)
     return embeds

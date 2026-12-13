@@ -11,6 +11,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from utils.constants import (
+    effective_role_names,
     CHANNEL_ALIASES,
     LEADERSHIP_ROLES,
     ROLE_ADMIN,
@@ -24,10 +25,11 @@ from utils.constants import (
 from utils.profanity import detect_profanity, mask_profane_text
 from utils.storage import delegates_storage, moderation_storage, tickets_storage
 from utils.un_gazette import move_court_verdict_to_archive, upsert_panel_message
+from utils.branding import CHARTER_CODE
 
 CHAT_RESET_PANEL_TITLE = "🧹 SOHBET SIFIRLAMA & ARŞİV MERKEZİ · CHAT RESET DESK"
 
-logger = logging.getLogger("InternationalDiplomaticBot.Moderation")
+logger = logging.getLogger("LeagueOfNationsBot.Moderation")
 
 AUDIT_ROLE_FALLBACKS = {"🏛️ MC Genel Sekreteri", "🏛️ Cemiyet Yönetimi & Divan", "⚖️ Uluslararası Yargı Divanı Yargıcı", ROLE_MODERATOR}
 
@@ -44,7 +46,7 @@ def _is_court_authority(member: discord.Member) -> bool:
         return False
     if member.id == member.guild.owner_id or member.guild_permissions.administrator or member.guild_permissions.moderate_members:
         return True
-    role_names = {r.name for r in member.roles}
+    role_names = effective_role_names(member)
     if role_names & ({ROLE_SG, ROLE_ADMIN, ROLE_ICJ_PRESIDENT, ROLE_JUDGE} | AUDIT_ROLE_FALLBACKS):
         return True
     rec = delegates_storage.get(str(member.id), {})
@@ -372,7 +374,7 @@ def _is_chat_reset_authority(member) -> bool:
         getattr(perms, "administrator", False) or getattr(perms, "manage_messages", False)
     ):
         return True
-    if {r.name for r in member.roles} & ({ROLE_SG, ROLE_ADMIN, ROLE_MODERATOR} | AUDIT_ROLE_FALLBACKS | {"Admin"}):
+    if effective_role_names(member) & ({ROLE_SG, ROLE_ADMIN, ROLE_MODERATOR} | AUDIT_ROLE_FALLBACKS | {"Admin"}):
         return True
     rec = delegates_storage.get(str(member.id), {})
     return isinstance(rec, dict) and rec.get("office_code") in {"SG", "DSG", "GKB", "GKB-V"}
@@ -610,7 +612,7 @@ def build_chat_reset_panel(guild: discord.Guild | None = None) -> tuple[discord.
         value="\n".join(hist_lines)[:1024],
         inline=False,
     )
-    embed.set_footer(text="MC-KS-001 Sohbet Sıfırlama & Arşiv Sistemi · Arşiv Öncelikli Silme")
+    embed.set_footer(text=f"{CHARTER_CODE} Sohbet Sıfırlama & Arşiv Sistemi · Arşiv Öncelikli Silme")
     return embed, ChatResetDeskView()
 
 

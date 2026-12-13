@@ -7,6 +7,7 @@ from discord.ext import commands
 
 from utils.storage import applications_storage, delegates_storage, sticky_roles_storage
 from utils.constants import (
+    effective_role_names,
     ROLE_ADMIN,
     ROLE_MODERATOR,
     ROLE_PRESS,
@@ -23,6 +24,7 @@ from cogs.delegation import (
     save_sticky_snapshot,
 )
 from cogs.tickets import register_staff_member
+from utils.branding import CHARTER_CODE
 
 PANEL_TITLE_PREFIX = "📝 BAŞVURU ODASI"
 CONTROL_TITLE_PREFIX = "🎛️ ALIM YÖNETİM PANELİ"
@@ -150,7 +152,7 @@ def can_manage_recruitment(member: discord.Member) -> bool:
         return True
     if member.guild_permissions.administrator or member.guild_permissions.manage_guild:
         return True
-    role_names = {r.name for r in member.roles}
+    role_names = effective_role_names(member)
     if role_names & {ROLE_SG, ROLE_ADMIN, "🏛️ MC Genel Sekreteri", "🏛️ Cemiyet Yönetimi & Divan", "Admin"}:
         return True
     rec = delegates_storage.get(str(member.id), {})
@@ -179,7 +181,7 @@ async def sync_moderator_role_permissions(role: discord.Role | None, bot_member:
     new_perms = discord.Permissions(perms.value)
     new_perms.update(**updates)
     try:
-        await role.edit(permissions=new_perms, reason="MC-KS-001 Moderatör izin senkronizasyonu")
+        await role.edit(permissions=new_perms, reason=f"{CHARTER_CODE} Moderatör izin senkronizasyonu")
         return True
     except Exception:
         return False
@@ -215,7 +217,7 @@ def build_application_panel(guild_id: int | None = None) -> tuple[discord.Embed,
             ),
             inline=False,
         )
-    embed.set_footer(text="MC-KS-001 Başvuru & Personel Sistemi · İnceleme #🛡️│onay-odasi-approvals")
+    embed.set_footer(text=f"{CHARTER_CODE} Başvuru & Personel Sistemi · İnceleme #🛡️│onay-odasi-approvals")
     return embed, ApplicationPanelView()
 
 
@@ -278,7 +280,7 @@ def _find_pending_application(guild_id: int, user_id: int, track: str) -> dict |
 
 def _member_already_has_track(member: discord.Member, track: str) -> bool:
     meta = APP_TRACKS[track]
-    role_names = {r.name for r in member.roles}
+    role_names = effective_role_names(member)
     if track == "admin":
         return ROLE_ADMIN in role_names and "Admin" in role_names
     return any(rname in role_names for rname in meta["target_roles"])
@@ -348,7 +350,7 @@ async def _grant_application_roles(guild: discord.Guild, member: discord.Member,
     added_names: list[str] = []
     if to_add:
         mark_bot_role_op(guild.id, member.id, seconds=18.0)
-        await member.add_roles(*to_add, reason=f"MC-KS-001 Başvuru Onayı ({track})")
+        await member.add_roles(*to_add, reason=f"{CHARTER_CODE} Başvuru Onayı ({track})")
         added_names = [r.name for r in to_add]
 
     refreshed = await resolve_member(guild, member.id) or member

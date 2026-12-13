@@ -8,7 +8,7 @@ from discord.ext import commands
 
 from utils.constants import slug_match as _slug_match
 
-logger = logging.getLogger("InternationalDiplomaticBot.ChatGuard")
+logger = logging.getLogger("LeagueOfNationsBot.ChatGuard")
 
 MEDIA_ALLOWED_SLUGS = ("medya-media", "mizah-memes")
 LOUNGE_VOICE_SLUGS = ("delege dinlenme · lounge", "delege dinlenme")

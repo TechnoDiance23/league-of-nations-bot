@@ -1,0 +1,78 @@
+{
+  "_comment": "Copy to config/bot.json (git-ignored) and adjust. Every key is optional; omitted keys use the built-in defaults in utils/config.py. Keys starting with _comment are ignored. IDs below are placeholders.",
+  "branding": {
+    "bot_name": "League of Nations Bot",
+    "organization_name": { "en": "League of Nations", "tr": "Milletler Cemiyeti" },
+    "charter_code": "MC-KS-001",
+    "community_name": "",
+    "community_website": "",
+    "server_description": "Fictional diplomatic roleplay server. No affiliation with any real state or organisation.",
+    "presence_text": "League of Nations RP | /yardim",
+    "translator_webhook_name": "League of Nations Translator"
+  },
+  "locale": {
+    "_comment": "Deployment default for bot messages. Guild admins can override it with /bot-dili (/bot-language).",
+    "default": "en",
+    "supported": ["en", "tr"]
+  },
+  "roles": {
+    "_comment": "Optional deployment-wide role display names keyed by role key (see ROLE_KEYS in utils/constants.py). The previous name is kept as an alias so /otomatik-kurulum renames existing roles.",
+    "names": {
+      "secretary_general": "🏛️ Genel Sekreter · Secretary-General"
+    }
+  },
+  "governance": {
+    "court": {
+      "_comment": "false = a judge cannot rule on a case they filed (administrators excepted).",
+      "allow_party_judge": false
+    }
+  },
+  "security": {
+    "_comment": "Restrict the bot to these guild IDs (strings or numbers). Empty = any guild. Can also be set with ALLOWED_GUILD_IDS.",
+    "allowed_guild_ids": []
+  },
+  "backup": {
+    "_comment": "Automatic zip backups of data/ into backups/ (see utils/backup.py).",
+    "on_startup": true,
+    "interval_hours": 24,
+    "keep": 14
+  },
+  "translation": {
+    "_comment": "Local services. Environment variables TRANSLATION_API_URL, TRANSLATION_LLM_URL, TRANSLATION_LLM_MODEL and LANGUAGE_ID_MODEL_PATH override these. Put API keys only in TRANSLATION_LLM_API_KEY (environment).",
+    "libretranslate_url": "http://127.0.0.1:5000/translate",
+    "llm_url": "http://127.0.0.1:8092/completion",
+    "llm_model": "",
+    "language_id_model_path": "/opt/league-translation/lid.176.ftz"
+  },
+  "guild_defaults": {
+    "translation": {
+      "category_default_languages": ["en"],
+      "bridge_language": "en"
+    }
+  },
+  "guilds": {
+    "111111111111111111": {
+      "_comment": "Example guild. Replace the placeholder IDs with your own (Developer Mode > Copy ID).",
+      "locale": "tr",
+      "role_ids": {
+        "_comment": "Optional: pin the exact role that grants authority, so a look-alike role with the same name grants nothing.",
+        "secretary_general": 222222222222222222,
+        "staff": 222222222222222223
+      },
+      "translation": {
+        "chat_category_id": 333333333333333333,
+        "category_default_languages": ["tr", "en"],
+        "bridge_language": "tr",
+        "channel_languages": {
+          "444444444444444401": "tr",
+          "444444444444444402": "en",
+          "444444444444444403": "fr"
+        },
+        "fixed_room_targets": {
+          "444444444444444401": { "tr": ["en"], "en": ["tr"], "*": ["tr", "en"] },
+          "444444444444444403": { "fr": ["tr", "en"], "*": ["fr"] }
+        }
+      }
+    }
+  }
+}
