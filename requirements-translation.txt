@@ -1,0 +1,5 @@
+# Optional: local fastText language identification for the translation cog.
+# The bot works without it (falls back to the LibreTranslate /detect endpoint).
+# The lid.176.ftz model is NOT bundled; see docs/translation.md and THIRD_PARTY_NOTICES.md.
+-r requirements.txt
+fasttext-community==0.11.9
