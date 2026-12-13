@@ -1039,7 +1039,7 @@ def build_ticket_panel() -> tuple[discord.Embed, discord.ui.View]:
 
 
 class TicketsCog(commands.Cog):
-    """Milletler Cemiyeti Ozel Yetkili Atamali & Takip Numarali Ticket Sistemi."""
+    """Private ticket system with officer assignment and tracking numbers."""
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot

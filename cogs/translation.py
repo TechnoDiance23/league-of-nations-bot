@@ -15,6 +15,7 @@ from discord.ext import commands
 from cogs.translation_languages import NATURAL_LANGUAGE_NAMES, identify_language, normalize_language
 from utils.branding import CHARTER_CODE, TRANSLATOR_WEBHOOK_NAME
 from utils.config import get_config, guild_config
+from utils.i18n import ti
 from utils.storage import translation_channels_storage
 
 log = logging.getLogger("LeagueOfNationsBot.Translation")
@@ -675,7 +676,7 @@ class TranslationCog(commands.Cog):
     ):
         if not self._is_admin(interaction):
             return await interaction.response.send_message(
-                "❌ Bu ayarı yalnızca sunucu yöneticisi değiştirebilir. / Server Admin only.",
+                ti(interaction, "translation.admin_only"),
                 ephemeral=True,
             )
         code = normalize_language(hedef_dil)
@@ -713,7 +714,7 @@ class TranslationCog(commands.Cog):
     ):
         if not self._is_admin(interaction):
             return await interaction.response.send_message(
-                "❌ Bu ayarı yalnızca sunucu yöneticisi değiştirebilir. / Server Admin only.",
+                ti(interaction, "translation.admin_only"),
                 ephemeral=True,
             )
         enabled, _ = _room_settings(kanal, translation_channels_storage.read())
@@ -739,7 +740,7 @@ class TranslationCog(commands.Cog):
     ):
         if not self._is_admin(interaction):
             return await interaction.response.send_message(
-                "❌ Bu ayarı yalnızca sunucu yöneticisi görüntüleyebilir. / Server Admin only.",
+                ti(interaction, "translation.admin_only"),
                 ephemeral=True,
             )
         config = translation_channels_storage.read()
