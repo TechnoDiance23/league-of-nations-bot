@@ -1,0 +1,98 @@
+"""Regenerate docs/commands.md from the registered slash commands.
+
+Usage: python scripts/generate_command_reference.py
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+os.environ.setdefault("LON_DATA_DIR", tempfile.mkdtemp(prefix="lon-docs-"))
+os.environ["LON_DISABLE_BACKUPS"] = "1"
+
+import discord  # noqa: E402
+
+import main  # noqa: E402
+
+# Run-time authority enforced inside each command (kept in sync by hand).
+AUTHORITY = {"yardim":"Everyone","otomatik-kurulum":"Server admin","bot-dili":"Server admin",
+"oylama":"Accredited cabinet members/delegates (state votes); delegates or chairs (individual votes)",
+"oylama-paneli-kur":"Admin","secim-baslat":"Chairs, Secretariat, admins; Head of State; state voters for Head of Delegation",
+"konusmaci-paneli-kur":"Admin","mola-onergesi":"Accredited speakers",
+"tuzuk-yayinla":"Admin","akreditasyon-masasi-kur":"Admin","sicil-senkronize":"Admin","milliyet-paneli-kur":"Admin",
+"sicil-listesi":"Everyone","ulke-karnesi":"Everyone","delege-bilgi":"Everyone","kararlar-listesi":"Everyone","karar-goruntule":"Everyone",
+"temsilcilikler":"Everyone","buyukelciler":"Everyone","zirveler":"Everyone","emsal-listesi":"Everyone",
+"rol-guncelleme-talebi":"Any member (self)","istifa-et":"Any member (self)","milliyet-sec":"Any member (self)","elci-istifa":"The ambassador (self)",
+"yapiskan-rol-senkronize":"Self; other members: Secretariat/admin","yapiskan-rol-sabitle":"Secretariat/admin","akreditasyon-ver":"Secretariat/admin","ulke-statu":"Secretariat/admin",
+"delege-baskani-ata":"Head of State or MP (own country); admin","hukumet-baskani-dusur":"Secretary-General/admin","kurum-ata":"Secretary-General/admin","atama-paneli-kur":"Secretary-General/admin",
+"temsilcilik-ac":"State diplomatic officials","nota-gonder":"State diplomatic officials","elci-geri-cagir":"Head of State, Foreign Minister (after 14 days), Secretary-General",
+"ceviri-kanali-ekle":"Server admin","ceviri-kanali-kaldir":"Server admin","ceviri-kanallari":"Server admin",
+"zirve-ac":"Secretariat/leadership","zirve-taraf-statu":"Summit managers","zirve-taraf-ekle":"Summit managers","zirve-taraf-cikar":"Summit managers","zirve-kapat":"Summit managers","zirve-paneli-kur":"Admin",
+"antlasma-paneli-kur":"Admin","divan-paneli-kur":"Admin","divan-ofisi-kur":"Admin","savcilik-paneli-kur":"Admin",
+"sorusturma-ac":"Prosecutors/admin","iddianame-sun":"Prosecutors/admin","antlasma-sun":"State diplomatic officials",
+"emsal-karar":"Court judges/admin","emsal-kaldir":"Court judges/admin","dava-ac":"State diplomatic officials (incl. MPs), court members",
+"resmi-gazete-yayinla":"Secretariat/Spokesperson","resmi-gazete-kanali":"Admin","duyuru-kanali":"Admin","duyuru-paneli-kur":"Admin","bilgi-kanallari-yenile":"Admin",
+"duyuru-yap":"Spokesperson/Secretariat/Manage Messages","duyuru-duzenle":"Spokesperson/Secretariat/Manage Messages",
+"ticket-paneli-kur":"Ticket staff","yetkili-tanimla":"Ticket staff","ticket-listele":"Ticket staff","ticket-log-kanali":"Ticket staff",
+"ticket-sorgula":"Ticket owner or staff","ticket-devret":"Assigned officer or staff","ticket-ekle":"Assigned officer or staff","ticket-cikar":"Assigned officer or staff",
+"ticket-sonuclandir":"Assigned officer or staff","ticket-kapat":"Ticket owner, assigned officer or staff",
+"basvuru-alimi":"Secretariat/admin","basvuru-paneli-kur":"Admin","ceza-sicili":"Court authority/moderators","ceza-affet":"Court authority/moderators",
+"sohbet-sifirla":"Secretariat/moderators (Manage Messages)","sohbet-kayit-kanali":"Admin"}
+
+
+async def collect():
+    bot = main.create_bot(discord.Intents.default())
+    await bot._async_setup_hook()
+    await bot.setup_hook()
+    rows = []
+    for cmd in bot.tree.get_commands():
+        perms = cmd.default_permissions
+        rows.append((cmd.name, cmd.description, bool(perms and perms.administrator)))
+    await bot.close()
+    return rows
+
+
+def main_() -> int:
+    rows = asyncio.run(collect())
+    with open(os.path.join(ROOT, "locales", "commands.en.json"), encoding="utf-8") as fh:
+        en = json.load(fh)
+    from utils.branding import CHARTER_CODE
+
+    missing = [name for name, _d, _a in rows if name not in AUTHORITY]
+    if missing:
+        print("Add these commands to AUTHORITY:", ", ".join(missing))
+        return 1
+    out = [
+        "# Command reference",
+        "",
+        "Slash command names are shown in each user's Discord client language: Turkish clients see the original "
+        "Turkish names, every other client sees the English names. Both refer to the same command.",
+        "",
+        "*Default visibility* is what Discord shows before server admins adjust **Server Settings → Integrations**. "
+        "*Who can use it* is enforced by the bot at run time regardless of that setting.",
+        "",
+        "This file is generated by `python scripts/generate_command_reference.py`.",
+        "",
+        "| English name | Turkish name | Description | Default visibility | Who can use it |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for name, desc, admin in sorted(rows, key=lambda r: en.get(r[0], r[0])):
+        key = desc.replace(CHARTER_CODE, "{charter}")
+        text = en.get(key, desc).replace("{charter}", "charter")
+        visibility = "Administrators" if admin else "Everyone"
+        out.append(f"| `/{en.get(name, name)}` | `/{name}` | {text} | {visibility} | {AUTHORITY[name]} |")
+    out += ["", "Text command: `!sohbet-sifirla` (aliases `!sifirla`, `!temizle`) — same as `/sohbet-sifirla`, same permissions.", ""]
+    with open(os.path.join(ROOT, "docs", "commands.md"), "w", encoding="utf-8") as fh:
+        fh.write("\n".join(out))
+    print(f"Wrote {len(rows)} commands to docs/commands.md")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main_())

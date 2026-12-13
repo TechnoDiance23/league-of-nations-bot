@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="League of Nations Bot logo">
+  <title>League of Nations Bot logo</title>
+  <rect width="64" height="64" rx="14" fill="#0B1F3A"/>
+  <g fill="#1FB5A8"><circle cx="11.72" cy="42.56" r="3.2"/><circle cx="15.91" cy="34.5" r="3.2"/><circle cx="23.13" cy="28.97" r="3.2"/><circle cx="32" cy="27" r="3.2"/><circle cx="40.87" cy="28.97" r="3.2"/><circle cx="48.09" cy="34.5" r="3.2"/><circle cx="52.28" cy="42.56" r="3.2"/><circle cx="21.58" cy="43.14" r="3.2"/><circle cx="27.75" cy="37.31" r="3.2"/><circle cx="36.25" cy="37.31" r="3.2"/><circle cx="42.42" cy="43.14" r="3.2"/></g>
+  <rect x="27.5" y="42" width="9" height="7" rx="1.5" fill="#F2A541"/>
+  <path stroke="#1FB5A8" stroke-width="2.6" stroke-linecap="round" d="M10 55H54"/>
+  <circle cx="50" cy="14" r="8.5" fill="#0B1F3A"/>
+  <path fill="#F2A541" d="M50 6Q51.6 12.4 58 14Q51.6 15.6 50 22Q48.4 15.6 42 14Q48.4 12.4 50 6Z"/>
+</svg>
