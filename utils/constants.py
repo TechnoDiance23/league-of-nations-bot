@@ -443,7 +443,6 @@ def can_member_sign_for_state(member, rec: dict | None = None) -> bool:
     """Return True if member holds Head of State or Foreign Minister signing authority."""
     if isinstance(rec, dict) and rec.get("office_code") in SIGNATORY_OFFICE_CODES:
         return True
-    roles = getattr(member, "roles", None) or ()
     return bool(effective_role_names(member) & SIGNATORY_ROLE_NAMES)
 
 
@@ -451,7 +450,6 @@ def can_member_vote_for_state(member, rec: dict | None = None) -> bool:
     """Return True if member holds Cabinet, Head of Delegation, or Primary/Alternate Rep voting authority."""
     if isinstance(rec, dict) and rec.get("office_code") in VOTING_AUTHORIZED_OFFICE_CODES:
         return True
-    roles = getattr(member, "roles", None) or ()
     return bool(effective_role_names(member) & VOTING_AUTHORIZED_ROLE_NAMES)
 
 
@@ -459,7 +457,6 @@ def can_member_appoint_head_of_delegation(member, rec: dict | None = None) -> bo
     """Return True if member is Head of State (Devlet Başkanı) or MP (Ulus Temsilcisi) for delegate appointments."""
     if isinstance(rec, dict) and rec.get("office_code") in {"Pres.", "MP"}:
         return True
-    roles = getattr(member, "roles", None) or ()
     return bool({ROLE_PRESIDENT, ROLE_MP} & effective_role_names(member))
 
 
@@ -467,7 +464,6 @@ def can_member_speak_in_assembly(member, rec: dict | None = None) -> bool:
     """Return True if member holds an accredited Assembly/diplomatic speaker office (excludes Citizen-only & country tier badges)."""
     if isinstance(rec, dict) and rec.get("office_code") in PARLIAMENTARY_SPEAKER_CODES:
         return True
-    roles = getattr(member, "roles", None) or ()
     return bool(effective_role_names(member) & set(SPEAKER_ROLES))
 
 
@@ -489,7 +485,6 @@ def can_member_represent_state_diplomacy(
         allowed_roles.update({ROLE_MP, ROLE_ICJ_PRESIDENT, ROLE_JUDGE})
     if isinstance(rec, dict) and rec.get("office_code") in allowed_codes:
         return True
-    roles = getattr(member, "roles", None) or ()
     return bool(effective_role_names(member) & allowed_roles)
 
 

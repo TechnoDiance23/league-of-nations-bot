@@ -1,5 +1,5 @@
 """Peace & Crisis Summits system for war mediation, ceasefire talks, and bilateral/multilateral diplomacy."""
-from datetime import datetime, timezone
+from datetime import datetime
 import io
 import re
 import discord
@@ -18,12 +18,8 @@ from utils.storage import (
 from utils.constants import (
     effective_role_names,
     LEADERSHIP_ROLES,
-    ROLE_ADMIN,
-    ROLE_COUNCIL_CHAIR,
     ROLE_FOUNDING,
-    ROLE_GA_PRESIDENT,
     ROLE_MODERATOR,
-    ROLE_SG,
     ROLE_SUMMIT_CLAIMANT,
     ROLE_SUMMIT_RESPONDENT,
     ROLE_SUSPENDED,

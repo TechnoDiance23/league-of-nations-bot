@@ -95,6 +95,9 @@ class LeagueOfNationsBot(commands.Bot):
             command_prefix=commands.when_mentioned_or(os.getenv("COMMAND_PREFIX", "!")),
             intents=intents or build_intents(),
             help_command=None,
+            # User-supplied text (names, titles) must never ping @everyone/@here.
+            # Announcements that intentionally ping pass allowed_mentions explicitly.
+            allowed_mentions=discord.AllowedMentions(everyone=False, roles=True, users=True, replied_user=True),
         )
         self._guild_commands_synced: set[int] = set()
         self._global_cleared: bool = False

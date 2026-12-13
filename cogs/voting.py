@@ -1,10 +1,11 @@
+import logging
 import uuid
 from datetime import datetime, timedelta
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from utils.storage import votes_storage, resolutions_storage, delegates_storage
+from utils.storage import delegates_storage, next_sequential_id, resolutions_storage, votes_storage
 from utils.constants import (
     effective_role_names,
     ROLE_ADMIN,
@@ -32,6 +33,8 @@ from cogs.delegation import (
     resolve_member,
 )
 from utils.branding import CHARTER_CODE
+
+log = logging.getLogger("LeagueOfNationsBot.Voting")
 
 DURATIONS = {
     "1m": ("⚡ 1 Dk (Hızlı)", 60),
@@ -111,6 +114,17 @@ def find_state_head_of_delegation(nation: str) -> dict | None:
     return None
 
 
+# Offices that may replace a state vote already cast by a lower-ranked delegate:
+# a Head of Delegation overrides anyone; a Primary Representative overrides an
+# Alternate (Art. 9.3). Otherwise the first authorised vote is the state's vote.
+def may_override_state_vote(new_office_code: str | None, previous_office_code: str | None) -> bool:
+    if new_office_code == "Del.B.":
+        return previous_office_code != "Del.B."
+    if new_office_code == "Asil":
+        return previous_office_code == "Yedek"
+    return False
+
+
 def check_state_voter_eligibility(
     user_id: str,
     member,
@@ -163,8 +177,8 @@ def check_state_voter_eligibility(
 
     if existing_vote and existing_vote.get("user_id") != str(user_id):
         prev_code = existing_vote.get("office_code")
-        if office_code == "Del.B." and prev_code != "Del.B.":
-            return True, (voter_key, nation, "Del.B."), ""
+        if may_override_state_vote(office_code, prev_code):
+            return True, (voter_key, nation, office_code), ""
         return (
             False,
             None,
@@ -358,7 +372,6 @@ class VoteActionView(discord.ui.View):
 
         user_id = str(interaction.user.id)
         mode = vote_data.get("mode", "state")
-        user_data = delegates_storage.get(user_id)
 
         if mode == "state":
             res = await _validate_state_voter(interaction, vote_data)
@@ -782,13 +795,34 @@ class ElectionLauncherView(discord.ui.View):
         )
 
 
+# Votes currently being finalised in this process. The close button and the
+# expiry loop can race; finalisation awaits Discord calls, so the closed flag
+# must be persisted before the first await and re-entry must be refused.
+_FINALIZING: set[str] = set()
+
+
 async def finalize_vote(bot: commands.Bot, vote_id: str):
     """Close vote or election, grant roles or archive resolution, and publish to Official Gazette."""
+    if vote_id in _FINALIZING:
+        return
     vote_data = votes_storage.get(vote_id)
     if not vote_data or vote_data.get("is_closed"):
         return
+    _FINALIZING.add(vote_id)
+    try:
+        vote_data["is_closed"] = True
+        votes_storage.set(vote_id, vote_data)
+        await _finalize_closed_vote(bot, vote_id, vote_data)
+    finally:
+        _FINALIZING.discard(vote_id)
 
-    vote_data["is_closed"] = True
+
+def next_resolution_id(year: int | None = None) -> str:
+    year = year or datetime.utcnow().year
+    return next_sequential_id(resolutions_storage, "MC-KARAR", year, sep="/")
+
+
+async def _finalize_closed_vote(bot: commands.Bot, vote_id: str, vote_data: dict):
     is_election = vote_data.get("kind") == "election"
 
     channel = bot.get_channel(vote_data.get("channel_id"))
@@ -886,10 +920,7 @@ async def finalize_vote(bot: commands.Bot, vote_id: str):
                 save_country_record(crec)
 
     if passed:
-        existing_res = resolutions_storage.read()
-        res_num = len(existing_res) + 1
-        year = datetime.utcnow().year
-        res_id = f"MC-KARAR/{year}/{res_num:03d}"
+        res_id = next_resolution_id()
 
         res_record = {
             "res_id": res_id,
@@ -1011,7 +1042,7 @@ class VotingCog(commands.Cog):
         now = datetime.utcnow()
         all_votes = votes_storage.read()
         for vote_id, vdata in list(all_votes.items()):
-            if vdata.get("is_closed"):
+            if not isinstance(vdata, dict) or vdata.get("is_closed"):
                 continue
             exp_str = vdata.get("expires_at")
             if exp_str:
@@ -1019,7 +1050,7 @@ class VotingCog(commands.Cog):
                     if now >= datetime.fromisoformat(exp_str):
                         await finalize_vote(self.bot, vote_id)
                 except Exception:
-                    pass
+                    log.exception("Could not finalise expired vote %s", vote_id)
 
     @check_expired_votes.before_loop
     async def before_check(self):

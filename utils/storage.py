@@ -178,13 +178,13 @@ class StorageManager:
             self.write(data)
 
 
-def next_sequential_id(store: StorageManager, prefix: str, year: int, width: int = 3) -> str:
-    """Return the next free ``{prefix}-{year}/{n}`` identifier for ``store``.
+def next_sequential_id(store: StorageManager, prefix: str, year: int, width: int = 3, sep: str = "-") -> str:
+    """Return the next free ``{prefix}{sep}{year}/{n}`` identifier for ``store``.
 
     Uses the highest existing number for that year instead of ``len(store)``,
     so ids never collide after deletions and keys of other formats are ignored.
     """
-    pattern = re.compile(rf"^{re.escape(prefix)}-{year}/(\d+)$")
+    pattern = re.compile(rf"^{re.escape(prefix)}{re.escape(sep)}{year}/(\d+)$")
     highest = 0
     for key, value in store.read().items():
         candidates = [str(key)]
@@ -194,7 +194,7 @@ def next_sequential_id(store: StorageManager, prefix: str, year: int, width: int
             match = pattern.match(candidate)
             if match:
                 highest = max(highest, int(match.group(1)))
-    return f"{prefix}-{year}/{highest + 1:0{width}d}"
+    return f"{prefix}{sep}{year}/{highest + 1:0{width}d}"
 
 
 # Singleton storage instances

@@ -1,15 +1,20 @@
 import asyncio
 import io
+import logging
 import re
+import time
 from datetime import datetime
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 from utils.storage import delegates_storage, tickets_storage
-from utils.constants import effective_role_names, ROLE_SG, ROLE_ADMIN, ROLE_JUDGE, ROLE_FOUNDING, ROLE_MODERATOR, resolve_panel_channel
+from utils.constants import effective_role_names, ROLE_SG, ROLE_ADMIN, ROLE_JUDGE, ROLE_MODERATOR, resolve_panel_channel
+from utils.i18n import ti
 from utils.un_gazette import upsert_panel_message
 from cogs.delegation import resolve_member
+
+log = logging.getLogger("LeagueOfNationsBot.Tickets")
 
 STAFF_ROLE_NAMES = [ROLE_SG, ROLE_ADMIN, ROLE_MODERATOR, "🏛️ MC Genel Sekreteri", "🏛️ Cemiyet Yönetimi & Divan", "Admin", "Yetkili", "Staff"]
 JUDGE_ROLE_NAMES = [ROLE_JUDGE, "⚖️ Uluslararası Yargı Divanı Yargıcı"]
@@ -121,12 +126,74 @@ def _next_tracking_id() -> tuple[int, str]:
     return seq, f"MC-TCK-{seq:04d}"
 
 
+FINAL_TICKET_STATUSES = {"resolved", "closed"}
+TRANSCRIPT_MESSAGE_LIMIT = 1000
+# A close that crashed half-way may be retried after this many seconds.
+CLOSING_STALE_SECONDS = 120
+
+
 def _get_ticket_by_channel(channel_id: int):
+    """Return (tracking id, record) of the *active* ticket bound to ``channel_id``.
+
+    Finished tickets keep their channel_id for the record, so they must be
+    skipped; otherwise commands keep acting on a closed ticket whose channel
+    deletion failed.
+    """
     all_tickets = tickets_storage.read()
     for tid, tdata in all_tickets.items():
-        if isinstance(tdata, dict) and tdata.get("channel_id") == channel_id:
+        if (
+            isinstance(tdata, dict)
+            and tdata.get("channel_id") == channel_id
+            and tdata.get("status") not in FINAL_TICKET_STATUSES
+        ):
             return tid, tdata
     return None, None
+
+
+def can_close_ticket(member, tdata: dict, status_value: str) -> bool:
+    """Owners may close their own ticket; recording an outcome ("resolved") is staff-only."""
+    if _is_assigned_or_staff(member, tdata):
+        return True
+    return status_value == "closed" and str(getattr(member, "id", "")) == str(tdata.get("owner_id"))
+
+
+def build_ticket_transcript(
+    tid: str,
+    tdata: dict,
+    *,
+    closer_name: str,
+    closer_id: int | str,
+    outcome: str,
+    resolution_note: str,
+    closed_at: str,
+    message_lines: list[str],
+    truncated: bool = False,
+) -> bytes:
+    """Render the UTF-8 plain-text transcript sent to the owner and the log channel.
+
+    The transcript is only delivered through Discord (DM + log channel); it is
+    never written to the bot's data directory.
+    """
+    assigned_id = tdata.get("assigned_to_id") or tdata.get("claimed_by")
+    assigned_name = tdata.get("assigned_to_name") or (f"ID:{assigned_id}" if assigned_id else "Atanmadı / Unassigned")
+    lines = [
+        f"TİCKET TRANSKRİPTİ · TICKET TRANSCRIPT ({tid})",
+        f"Takip No / Tracking ID: {tid}",
+        f"Kategori / Category: {tdata.get('category_label', '-')}",
+        f"Konu / Subject: {tdata.get('subject', '-')}",
+        f"Talep Sahibi / Owner: {tdata.get('owner_name', '-')} ({tdata.get('owner_id')})",
+        f"Atanan Yetkili / Officer: {assigned_name} ({assigned_id})",
+        f"Sonuçlandıran / Closed by: {closer_name} ({closer_id})",
+        f"Karar / Outcome: {outcome}",
+        f"Sonuç Açıklaması / Note: {resolution_note}",
+        f"Tarih (UTC) / Date (UTC): {closed_at}",
+        "=" * 60,
+        "",
+    ]
+    if truncated:
+        lines.append(f"[Only the first {TRANSCRIPT_MESSAGE_LIMIT} messages are included / İlk {TRANSCRIPT_MESSAGE_LIMIT} mesaj]")
+    lines.extend(message_lines)
+    return "\n".join(lines).encode("utf-8")
 
 
 def _is_assigned_or_staff(member: discord.Member, tdata: dict) -> bool:
@@ -289,12 +356,26 @@ async def _finalize_ticket_close(
             return await interaction.followup.send(msg, ephemeral=True)
         return await interaction.response.send_message(msg, ephemeral=True)
 
-    is_owner = str(interaction.user.id) == str(tdata.get("owner_id"))
-    if not (is_owner or _is_assigned_or_staff(interaction.user, tdata)):
-        msg = "❌ Yalnızca talep sahibi, atanan yetkili veya yöneticiler kapatabilir. / Only owner, assigned officer or staff can close."
+    if not can_close_ticket(interaction.user, tdata, status_value):
+        msg = (
+            ti(interaction, "ticket.resolve_staff_only")
+            if str(interaction.user.id) == str(tdata.get("owner_id"))
+            else "❌ Yalnızca talep sahibi, atanan yetkili veya yöneticiler kapatabilir. / Only owner, assigned officer or staff can close."
+        )
         if interaction.response.is_done():
             return await interaction.followup.send(msg, ephemeral=True)
         return await interaction.response.send_message(msg, ephemeral=True)
+
+    if tdata.get("status") == "closing" and time.time() - float(tdata.get("closing_started", 0) or 0) < CLOSING_STALE_SECONDS:
+        msg = ti(interaction, "ticket.already_closing")
+        if interaction.response.is_done():
+            return await interaction.followup.send(msg, ephemeral=True)
+        return await interaction.response.send_message(msg, ephemeral=True)
+    # Persist the in-progress state before the first await so a second close
+    # (button + command, or two staff members) cannot run concurrently.
+    tdata["status"] = "closing"
+    tdata["closing_started"] = time.time()
+    tickets_storage.set(tid, tdata)
 
     closing_notice = f"🔒 **{tid}** sonuçlandırılıyor, transkript kaydediliyor & kişiye özel mesaj (DM) gönderiliyor... / Resolving in 5s..."
     if interaction.response.is_done():
@@ -302,36 +383,37 @@ async def _finalize_ticket_close(
     else:
         await interaction.response.send_message(closing_notice)
 
-    # Build UTF-8 TXT transcript
     assigned_id = tdata.get("assigned_to_id") or tdata.get("claimed_by")
     assigned_name = tdata.get("assigned_to_name") or (f"ID:{assigned_id}" if assigned_id else "Atanmadı")
     closed_at = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
-    lines = [
-        f"MİLLETLER CEMİYETİ · TİCKET TRANSKRİPTİ ({tid})",
-        f"Takip No / Tracking ID: {tid}",
-        f"Kategori / Category: {tdata.get('category_label', '-')}",
-        f"Konu / Subject: {tdata.get('subject', '-')}",
-        f"Talep Sahibi / Owner: {tdata.get('owner_name', '-')} ({tdata.get('owner_id')})",
-        f"Atanan Yetkili / Officer: {assigned_name} ({assigned_id})",
-        f"Sonuçlandıran / Closed by: {interaction.user.display_name} ({interaction.user.id})",
-        f"Karar / Outcome: {outcome}",
-        f"Sonuç Açıklaması / Note: {resolution_note}",
-        f"Tarih (UTC): {closed_at}",
-        "=" * 60,
-        "",
-    ]
+    message_lines: list[str] = []
+    truncated = False
     try:
-        async for msg in channel.history(limit=250, oldest_first=True):
+        async for msg in channel.history(limit=TRANSCRIPT_MESSAGE_LIMIT + 1, oldest_first=True):
+            if len(message_lines) >= TRANSCRIPT_MESSAGE_LIMIT:
+                truncated = True
+                break
             ts = msg.created_at.strftime("%d.%m %H:%M")
             content = msg.content or ""
             if msg.attachments:
                 att = ", ".join(a.url for a in msg.attachments)
-                content = f"{content} [Ekler: {att}]".strip()
-            lines.append(f"[{ts}] {msg.author.display_name}: {content}")
+                content = f"{content} [Ekler / Attachments: {att}]".strip()
+            message_lines.append(f"[{ts}] {msg.author.display_name}: {content}")
     except Exception:
-        lines.append("[Mesaj geçmişi okunurken hata oluştu]")
+        log.warning("Could not read history for ticket %s", tid, exc_info=True)
+        message_lines.append("[Mesaj geçmişi okunurken hata oluştu / Could not read message history]")
 
-    transcript_bytes = "\n".join(lines).encode("utf-8")
+    transcript_bytes = build_ticket_transcript(
+        tid,
+        tdata,
+        closer_name=interaction.user.display_name,
+        closer_id=interaction.user.id,
+        outcome=outcome,
+        resolution_note=resolution_note,
+        closed_at=closed_at,
+        message_lines=message_lines,
+        truncated=truncated,
+    )
 
     # Save permanent resolution record BEFORE deleting channel
     tdata["status"] = status_value
@@ -1076,6 +1158,8 @@ class TicketsCog(commands.Cog):
             return await interaction.response.send_message("❌ Bu komut yalnızca aktif bir ticket kanalında kullanılabilir.", ephemeral=True)
         if not _is_assigned_or_staff(interaction.user, tdata):
             return await interaction.response.send_message("❌ Yalnızca atanan yetkili veya yöneticiler çıkarabilir.", ephemeral=True)
+        if uye.id == getattr(interaction.guild.me, "id", None) or str(uye.id) == str(tdata.get("owner_id")):
+            return await interaction.response.send_message(ti(interaction, "ticket.cannot_remove"), ephemeral=True)
         await interaction.channel.set_permissions(uye, overwrite=None)
         await interaction.response.send_message(f"➖ {uye.mention} ticket'tan çıkarıldı.")
 

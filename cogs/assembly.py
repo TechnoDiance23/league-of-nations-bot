@@ -2,7 +2,6 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 from datetime import datetime
-from typing import Dict, Any, List
 
 from utils.storage import assembly_storage, delegates_storage
 from utils.constants import (
@@ -49,7 +48,7 @@ class PointOfOrderModal(discord.ui.Modal, title="Usul Önergesi · Point of Orde
         nation = u_data.get("nation", "Bağımsız Delege / Independent")
 
         embed = discord.Embed(
-            title=f"⚖️ MECLİS USUL ÖNERGESİ · POINT OF ORDER",
+            title="⚖️ MECLİS USUL ÖNERGESİ · POINT OF ORDER",
             description=(
                 f"**Önergeyi Veren / Delegate:** {interaction.user.mention} (**{nation}**)\n"
                 f"**Tür / Type:** `{self.motion_type.value.strip()}`\n\n"

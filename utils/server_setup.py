@@ -1,5 +1,4 @@
 import logging
-import re
 
 import discord
 
@@ -212,7 +211,7 @@ def _build_extra_lang_pos_payload(chat_cat: discord.CategoryChannel | None, voic
         if not cat:
             continue
         channels = sorted(getter(cat), key=lambda x: (x.position, x.id))
-        anchor = discord.utils.find(lambda c: _slug_match(c.name, anchor_alias), channels)
+        anchor = discord.utils.find(lambda c, al=anchor_alias: _slug_match(c.name, al), channels)
         if not anchor:
             continue
         extras = [
@@ -644,7 +643,7 @@ async def run_auto_setup(guild: discord.Guild, clean_empty_legacy: bool = True) 
 
     for cat_key, pos, name, aliases, topic, ow in text_specs:
         cat = cats[cat_key]
-        existing = discord.utils.find(lambda c: c.id not in managed_ids and _slug_match(c.name, aliases), guild.text_channels)
+        existing = discord.utils.find(lambda c, al=aliases: c.id not in managed_ids and _slug_match(c.name, al), guild.text_channels)
         if not existing:
             ch = await guild.create_text_channel(name, category=cat, topic=topic, overwrites=ow, position=pos)
             text_summary.append(f"+ #{ch.name}")
@@ -657,7 +656,7 @@ async def run_auto_setup(guild: discord.Guild, clean_empty_legacy: bool = True) 
 
     for cat_key, pos, name, aliases, ulimit, ow in voice_specs:
         cat = cats[cat_key]
-        existing = discord.utils.find(lambda c: c.id not in managed_ids and _slug_match(c.name, aliases), guild.voice_channels)
+        existing = discord.utils.find(lambda c, al=aliases: c.id not in managed_ids and _slug_match(c.name, al), guild.voice_channels)
         if not existing:
             vc = await guild.create_voice_channel(name, category=cat, overwrites=ow, user_limit=ulimit, position=pos)
             voice_summary.append(f"+ 🔊 {vc.name}")
@@ -861,6 +860,9 @@ async def run_auto_setup(guild: discord.Guild, clean_empty_legacy: bool = True) 
         info_cat = discord.utils.find(lambda c: "bilgilendirme" in c.name.lower(), guild.categories)
         mc_world_cat = discord.utils.find(lambda c: "league of nations" in c.name.lower() and c.id not in managed_cat_ids, guild.categories)
         support_cat = discord.utils.find(lambda c: "support" in c.name.lower() and c.id not in managed_cat_ids, guild.categories)
+        # Resolve these before they are used for category ordering below.
+        chat_cat = discord.utils.find(lambda c: ("sohbet" in c.name.lower() or "chat" in c.name.lower()) and "diplomatik" not in c.name.lower(), guild.categories)
+        voice_comm_cat = discord.utils.find(lambda c: "ses kanalları" in c.name.lower() or "voice channels" in c.name.lower(), guild.categories)
 
         ordered_cats: list[discord.CategoryChannel] = []
         for c in (info_cat, cats.get("public"), cats.get("assembly"), mc_world_cat, cats.get("voice"), chat_cat, voice_comm_cat):
@@ -899,14 +901,12 @@ async def run_auto_setup(guild: discord.Guild, clean_empty_legacy: bool = True) 
             for idx, vc in enumerate(ordered_vc):
                 pos_payload.append({"id": vc.id, "position": idx, "parent_id": vcat.id})
 
-        chat_cat = discord.utils.find(lambda c: ("sohbet" in c.name.lower() or "chat" in c.name.lower()) and "diplomatik" not in c.name.lower(), guild.categories)
-        voice_comm_cat = discord.utils.find(lambda c: "ses kanalları" in c.name.lower() or "voice channels" in c.name.lower(), guild.categories)
         pos_payload.extend(_build_extra_lang_pos_payload(chat_cat, voice_comm_cat))
 
         if pos_payload:
             await guild._state.http.bulk_channel_update(guild.id, pos_payload, reason=f"{CHARTER_CODE} düzenli kategori ve kanal sıralaması")
     except Exception:
-        pass
+        logger.warning("Category/channel ordering could not be applied", exc_info=True)
 
     return {
         "roles_count": len(roles),

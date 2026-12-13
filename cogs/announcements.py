@@ -1,7 +1,6 @@
 import discord
 from discord import app_commands
 from discord.ext import commands
-from datetime import datetime
 
 from utils.storage import gazette_storage, delegates_storage
 from utils.constants import effective_role_names, ROLE_SG, ROLE_ADMIN, ROLE_SPOKESPERSON, ROLE_MEMBER, resolve_panel_channel

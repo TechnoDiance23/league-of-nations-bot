@@ -23,6 +23,7 @@ from utils.constants import (
     slug_match,
 )
 from utils.profanity import detect_profanity, mask_profane_text
+from utils.i18n import ti
 from utils.storage import delegates_storage, moderation_storage, tickets_storage
 from utils.un_gazette import move_court_verdict_to_archive, upsert_panel_message
 from utils.branding import CHARTER_CODE
@@ -1216,6 +1217,7 @@ class ModerationCog(commands.Cog):
         name="sohbet-sifirla",
         description="Bulunduğunuz odayı (veya son N mesajı) sıfırlar ve tüm geçmişini kayıt odasına arşivler",
     )
+    @app_commands.checks.cooldown(2, 60, key=lambda i: (i.guild_id, i.user.id))
     @app_commands.describe(
         miktar="Silinecek mesaj sayısı (1–1000). Boş bırakılırsa odadaki tüm sohbet sıfırlanır",
         kanal="Sıfırlanacak kanal (boş bırakılırsa bulunduğunuz oda)",
@@ -1314,6 +1316,9 @@ class ModerationCog(commands.Cog):
     @app_commands.default_permissions(administrator=True)
     @app_commands.describe(kanal="Sohbet sıfırlama kayıt ve tutanaklarının yazılacağı özel kanal")
     async def cmd_set_chat_reset_log_channel(self, interaction: discord.Interaction, kanal: discord.TextChannel):
+        perms = getattr(interaction.user, "guild_permissions", None)
+        if not getattr(perms, "administrator", False):
+            return await interaction.response.send_message(ti(interaction, "error.admin_only"), ephemeral=True)
         moderation_storage.set(f"chat_reset_log_{interaction.guild_id}", kanal.id)
         await interaction.response.send_message(
             f"✅ Sohbet sıfırlama tutanakları ve kayıtları bundan sonra {kanal.mention} kanalına işlenecektir.",

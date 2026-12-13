@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
@@ -28,12 +29,8 @@ from utils.constants import (
     ROLE_JUDGE,
     ROLE_CHIEF_PROSECUTOR,
     ROLE_PROSECUTOR,
-    ROLE_CHIEF_PROSECUTOR,
-    ROLE_PROSECUTOR,
     ROLE_MODERATOR,
     ROLE_SPOKESPERSON,
-    ROLE_FOUNDING,
-    ROLE_MEMBER,
     ROLE_PRESIDENT,
     ROLE_PRIMARY,
     ROLE_ALTERNATE,
@@ -114,6 +111,17 @@ async def resolve_member(guild: discord.Guild, user_id: int) -> discord.Member |
         return await guild.fetch_member(user_id)
     except Exception:
         return None
+
+
+def next_charter_sign_id() -> str:
+    """Next free ``<charter>/SIGN-NNN`` id; uses the highest existing number, not the count."""
+    highest = 0
+    for key, rec in signatories_storage.read().items():
+        for candidate in (str(key), str(rec.get("sign_id", "")) if isinstance(rec, dict) else ""):
+            match = re.search(r"/SIGN-(\d+)$", candidate)
+            if match:
+                highest = max(highest, int(match.group(1)))
+    return f"{CHARTER_CODE}/SIGN-{highest + 1:03d}"
 
 
 def is_secretariat_or_admin(member: discord.Member) -> bool:
@@ -2928,8 +2936,7 @@ class ApprovalActionView(_SafeErrorView):
                     country_status = crec["status"]
                 duplicate_note = f"\nℹ️ *({existing_sig['nation']} Şartı daha önce imzaladığı için ek imza satırı açılmadı.)*"
             else:
-                all_sigs = signatories_storage.read()
-                sign_id = f"{CHARTER_CODE}/SIGN-{len(all_sigs) + 1:03d}"
+                sign_id = next_charter_sign_id()
                 sig_record = {
                     "sign_id": sign_id,
                     "nation": pending["nation"],
@@ -2964,7 +2971,7 @@ class ApprovalActionView(_SafeErrorView):
         delegates_storage.delete(f"pending_{self.target_user_id}")
         delegates_storage.delete(f"pending_office_{self.target_user_id}")
 
-        propagated_cnt = await _propagate_country_status_to_members(
+        await _propagate_country_status_to_members(
             interaction.guild,
             nation=pending["nation"],
             country_status=country_status,

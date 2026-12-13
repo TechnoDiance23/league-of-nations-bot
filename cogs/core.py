@@ -57,6 +57,7 @@ class CoreCog(commands.Cog):
     )
     @app_commands.guild_only()
     @app_commands.default_permissions(administrator=True)
+    @app_commands.checks.cooldown(1, 300, key=lambda i: i.guild_id)
     @app_commands.describe(eski_odalar="Önceki boş/varsayılan odaların ve boş kategorilerin nasıl düzenleneceğini seçin")
     @app_commands.choices(
         eski_odalar=[

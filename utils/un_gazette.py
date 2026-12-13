@@ -3,7 +3,6 @@ from difflib import SequenceMatcher
 import re
 import discord
 from utils.storage import gazette_storage, countries_storage, signatories_storage
-from utils.constants import STATUS_LABELS  # re-exported for backward compatibility
 
 _YTD_COUNTRY_KEY = "yuce tanri daglari"
 _COUNTRY_KEY_ALIASES = {

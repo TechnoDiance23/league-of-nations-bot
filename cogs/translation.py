@@ -597,7 +597,6 @@ class TranslationCog(commands.Cog):
             ref_snip = " ".join((ref_msg.content or "").split())[:60]
             if ref_snip:
                 reply_prefix = f"-# ↩️ **{ref_msg.author.display_name}:** {ref_snip}\n"
-        orig_body = f"{reply_prefix}{message.content.strip()}"[:1950]
 
         try:
             translations = self._translate_message(message, defaults)
