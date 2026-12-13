@@ -20,7 +20,7 @@ Developed by Mehmet Timur AKGÜL with AI-assisted tooling, including Claude (Ant
 - **Treaties** — treaty cards with Sign, Ratify and Withdraw buttons restricted to heads of state and foreign ministers.
 - **International court and prosecution** — case filing, summons, prosecutor briefs, verdicts archived with optional binding precedents; a judge cannot rule on a case they filed (configurable).
 - **Official Gazette and announcements** — numbered gazette issues and announcement panels.
-- **Missions and summits** — permanent missions, embassies, consulates, open or encrypted notes, ambassador appointments, peace/sanctions summits with private text and voice rooms.
+- **Missions and summits** — permanent missions, embassies, consulates, open or confidential notes (confidential: visible only to the target mission; not cryptographically encrypted), ambassador appointments, peace/sanctions summits with private text and voice rooms.
 - **Chat translation** — optional, using local services (LibreTranslate, a llama.cpp server or an OpenAI-compatible endpoint).
 - **Tickets** — private ticket channels with officer assignment, tracking numbers, DM results and UTF-8 transcripts sent to a log channel.
 - **Moderation** — profanity guard with escalating timeouts, chat reset with archived transcripts.

@@ -135,7 +135,7 @@ class NoteModal(discord.ui.Modal, title="Diplomatik Nota · Diplomatic Note"):
         save_country_record(target_rec)
 
         note_no = f"NOTA-{utcnow().year}/{str(uuid.uuid4())[:6].upper()}"
-        visibility_tag = "🌐 AÇIK NOTA (Resmi Gazete)" if self.is_public else "🔒 KRİPTOLU / GİZLİ NOTA"
+        visibility_tag = "🌐 AÇIK NOTA (Resmi Gazete)" if self.is_public else "🔒 GİZLİ NOTA (yalnızca hedef temsilcilik görür; kriptografik olarak şifrelenmez)"
         color = 0xEF4444 if "Protesto" in self.note_type or "Ültimatom" in self.note_type else 0x1E3A8A
 
         embed = discord.Embed(
@@ -332,7 +332,7 @@ class EmbassiesCog(commands.Cog):
             await ch.send(embed=embed)
             return await interaction.followup.send(f"✅ Cemiyet Daimi Temsilciliği açıldı: <#{ch.id}>", ephemeral=True)
 
-    @app_commands.command(name="nota-gonder", description="Başka bir ülkeye Açık veya Kriptolu (Gizli) resmi diplomatik nota gönderir")
+    @app_commands.command(name="nota-gonder", description="Başka bir ülkeye açık veya gizli (kriptografik olarak şifrelenmez) diplomatik nota gönderir")
     @app_commands.describe(hedef_ulke="Notanın muhatabı olan ülke", tur="Nota türü", gizlilik="Açık nota Resmi Gazete'de de yayınlanır")
     @app_commands.choices(
         tur=[
@@ -344,7 +344,7 @@ class EmbassiesCog(commands.Cog):
         ],
         gizlilik=[
             app_commands.Choice(name="🌐 Açık (Hedef Temsilcilik + Cemiyet Resmi Gazetesi)", value="public"),
-            app_commands.Choice(name="🔒 Kriptolu / Gizli (Yalnızca Hedef Temsilcilik)", value="secret"),
+            app_commands.Choice(name="🔒 Gizli (yalnızca hedef temsilcilik görür; kriptografik olarak şifrelenmez)", value="secret"),
         ],
     )
     async def cmd_send_note(

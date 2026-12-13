@@ -31,7 +31,7 @@ Developed by Mehmet Timur AKGÜL with AI-assisted tooling, including Claude (Ant
 * `/sorusturma-ac`, `/iddianame-sun`: Başsavcılık soruşturmaları ve iddianameler.
 
 ### 📰 Resmî Gazete, Duyurular, Temsilcilikler ve Zirveler
-* Numaralı Resmî Gazete sayıları, duyuru panelleri, Daimi Temsilcilik / Büyükelçilik / Konsolosluk kanalları, açık veya kriptolu notalar, büyükelçi atamaları, özel metin ve ses odalı barış/yaptırım zirveleri.
+* Numaralı Resmî Gazete sayıları, duyuru panelleri, Daimi Temsilcilik / Büyükelçilik / Konsolosluk kanalları, açık veya gizli notalar (gizli: yalnızca hedef temsilcilik görür; kriptografik olarak şifrelenmez), büyükelçi atamaları, özel metin ve ses odalı barış/yaptırım zirveleri.
 
 ### 🌐 Sohbet Çevirisi (isteğe bağlı)
 * Yerel servislerle çalışır: LibreTranslate, llama.cpp sunucusu (ör. TranslateGemma) veya OpenAI uyumlu bir uç nokta. Ayrıntılar: [docs/translation.md](docs/translation.md).
