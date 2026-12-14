@@ -12,6 +12,12 @@ Developed by Mehmet Timur AKGÜL with AI-assisted tooling, including Claude (Ant
 
 > **Yalnızca kurgusal rol yapma içindir.** "Milletler Cemiyeti / League of Nations" adı, tarihî savaşlar arası dönem kuruluşuna RP teması olarak atıftır. Proje hiçbir gerçek devlet, uluslararası kuruluş veya Discord ile bağlantılı değildir. Bot ilk olarak parlamentum.org RP topluluğu için geliştirilmiştir; artık her sunucu için yapılandırılabilir.
 
+## Neden açık kaynak?
+
+Turquastra projeleri açık olarak yayımlanır; böylece ister elle çalışan insanlar ister onlar adına çalışan yapay zekâ ajanları olsun, herkes bunları kullanabilir, inceleyebilir, değiştirebilir ve üzerine yeni şeyler kurabilir. Amaç, hem insanlara hem de yapay zekâ sistemlerine iyi iş çıkarmalarında yardım eden yararlı yazılım ve veri üretmektir.
+
+Bu bot ilk olarak tek bir RP topluluğu için yazıldı; artık her Discord topluluğunun kendi diplomasi simülasyonunu kurabilmesi, botu yeni dillere çevirebilmesi ve kuralları kendine göre uyarlayabilmesi için açık. MIT lisansı altında hata bildirimleri, katkılar ve çatallar memnuniyetle karşılanır.
+
 ## Temel Özellikler
 
 ### 📜 Akreditasyon ve Sicil
