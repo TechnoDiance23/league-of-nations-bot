@@ -1,15 +1,17 @@
 """Profanity filter with auto-mute escalation, audit logging, and ICJ court review."""
 
 import asyncio
-from collections import Counter
-from datetime import datetime, timedelta, timezone
 import io
 import logging
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 from typing import Union
+
 import discord
 from discord import app_commands
 from discord.ext import commands
 
+from utils.branding import CHARTER_CODE
 from utils.constants import (
     CHANNEL_ALIASES,
     LEADERSHIP_ROLES,
@@ -18,16 +20,19 @@ from utils.constants import (
     ROLE_JUDGE,
     ROLE_MODERATOR,
     ROLE_SG,
+    effective_role_names,
     resolve_panel_channel,
     slug_match,
 )
+from utils.i18n import ti
 from utils.profanity import detect_profanity, mask_profane_text
 from utils.storage import delegates_storage, moderation_storage, tickets_storage
+from utils.timeutil import utcnow
 from utils.un_gazette import move_court_verdict_to_archive, upsert_panel_message
 
 CHAT_RESET_PANEL_TITLE = "🧹 SOHBET SIFIRLAMA & ARŞİV MERKEZİ · CHAT RESET DESK"
 
-logger = logging.getLogger("InternationalDiplomaticBot.Moderation")
+logger = logging.getLogger("LeagueOfNationsBot.Moderation")
 
 AUDIT_ROLE_FALLBACKS = {"🏛️ MC Genel Sekreteri", "🏛️ Cemiyet Yönetimi & Divan", "⚖️ Uluslararası Yargı Divanı Yargıcı", ROLE_MODERATOR}
 
@@ -44,7 +49,7 @@ def _is_court_authority(member: discord.Member) -> bool:
         return False
     if member.id == member.guild.owner_id or member.guild_permissions.administrator or member.guild_permissions.moderate_members:
         return True
-    role_names = {r.name for r in member.roles}
+    role_names = effective_role_names(member)
     if role_names & ({ROLE_SG, ROLE_ADMIN, ROLE_ICJ_PRESIDENT, ROLE_JUDGE} | AUDIT_ROLE_FALLBACKS):
         return True
     rec = delegates_storage.get(str(member.id), {})
@@ -244,7 +249,7 @@ class ModVerdictModal(discord.ui.Modal, title="Yargı Kararı · Moderation Verd
         case["verdict_reason"] = reason_text
         case["judge_id"] = interaction.user.id
         case["judge_name"] = interaction.user.display_name
-        case["decided_at"] = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+        case["decided_at"] = utcnow().strftime("%d.%m.%Y %H:%M UTC")
 
         arch_msg = await move_court_verdict_to_archive(
             interaction.guild,
@@ -372,7 +377,7 @@ def _is_chat_reset_authority(member) -> bool:
         getattr(perms, "administrator", False) or getattr(perms, "manage_messages", False)
     ):
         return True
-    if {r.name for r in member.roles} & ({ROLE_SG, ROLE_ADMIN, ROLE_MODERATOR} | AUDIT_ROLE_FALLBACKS | {"Admin"}):
+    if effective_role_names(member) & ({ROLE_SG, ROLE_ADMIN, ROLE_MODERATOR} | AUDIT_ROLE_FALLBACKS | {"Admin"}):
         return True
     rec = delegates_storage.get(str(member.id), {})
     return isinstance(rec, dict) and rec.get("office_code") in {"SG", "DSG", "GKB", "GKB-V"}
@@ -610,7 +615,7 @@ def build_chat_reset_panel(guild: discord.Guild | None = None) -> tuple[discord.
         value="\n".join(hist_lines)[:1024],
         inline=False,
     )
-    embed.set_footer(text="MC-KS-001 Sohbet Sıfırlama & Arşiv Sistemi · Arşiv Öncelikli Silme")
+    embed.set_footer(text=f"{CHARTER_CODE} Sohbet Sıfırlama & Arşiv Sistemi · Arşiv Öncelikli Silme")
     return embed, ChatResetDeskView()
 
 
@@ -1080,7 +1085,7 @@ class ModerationCog(commands.Cog):
             "timeout_note": mute_note,
             "status": "⏳ Yargı İncelemesinde / Pending Court Review",
             "verdict_locked": False,
-            "created_at": datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC"),
+            "created_at": utcnow().strftime("%d.%m.%Y %H:%M UTC"),
         }
 
         # 1. Post full entry to private Audit Log channel (#🛡️│denetim-kaydi-audit-log)
@@ -1214,6 +1219,7 @@ class ModerationCog(commands.Cog):
         name="sohbet-sifirla",
         description="Bulunduğunuz odayı (veya son N mesajı) sıfırlar ve tüm geçmişini kayıt odasına arşivler",
     )
+    @app_commands.checks.cooldown(2, 60, key=lambda i: (i.guild_id, i.user.id))
     @app_commands.describe(
         miktar="Silinecek mesaj sayısı (1–1000). Boş bırakılırsa odadaki tüm sohbet sıfırlanır",
         kanal="Sıfırlanacak kanal (boş bırakılırsa bulunduğunuz oda)",
@@ -1312,6 +1318,9 @@ class ModerationCog(commands.Cog):
     @app_commands.default_permissions(administrator=True)
     @app_commands.describe(kanal="Sohbet sıfırlama kayıt ve tutanaklarının yazılacağı özel kanal")
     async def cmd_set_chat_reset_log_channel(self, interaction: discord.Interaction, kanal: discord.TextChannel):
+        perms = getattr(interaction.user, "guild_permissions", None)
+        if not getattr(perms, "administrator", False):
+            return await interaction.response.send_message(ti(interaction, "error.admin_only"), ephemeral=True)
         moderation_storage.set(f"chat_reset_log_{interaction.guild_id}", kanal.id)
         await interaction.response.send_message(
             f"✅ Sohbet sıfırlama tutanakları ve kayıtları bundan sonra {kanal.mention} kanalına işlenecektir.",

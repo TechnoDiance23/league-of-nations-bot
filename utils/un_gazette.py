@@ -1,9 +1,10 @@
-import datetime
-from difflib import SequenceMatcher
 import re
+from difflib import SequenceMatcher
+
 import discord
-from utils.storage import gazette_storage, countries_storage, signatories_storage
-from utils.constants import STATUS_LABELS  # re-exported for backward compatibility
+
+from utils.storage import countries_storage, gazette_storage, signatories_storage
+from utils.timeutil import utcnow
 
 _YTD_COUNTRY_KEY = "yuce tanri daglari"
 _COUNTRY_KEY_ALIASES = {
@@ -263,7 +264,7 @@ async def publish_to_gazette(
 
     data = gazette_storage.read()
     counter = data.get("counter", 0) + 1
-    year = datetime.datetime.utcnow().year
+    year = utcnow().year
     issue_no = f"MC-RG-{year}/{counter:04d}"
 
     entry = {
@@ -273,7 +274,7 @@ async def publish_to_gazette(
         "title": title,
         "summary": summary,
         "issuer": issuer,
-        "timestamp": datetime.datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC"),
+        "timestamp": utcnow().strftime("%d.%m.%Y %H:%M UTC"),
     }
     entries = data.get("entries", {})
     entries[issue_no] = entry

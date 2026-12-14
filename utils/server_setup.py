@@ -1,41 +1,7 @@
-import re
+import logging
+
 import discord
 
-from utils.storage import embassies_storage, gazette_storage, summits_storage, tickets_storage
-from utils.un_gazette import upsert_panel_message as _upsert_panel
-from utils.info_channels import sync_info_and_rules_channels
-from utils.constants import (
-    ROLE_SPECS,
-    HOISTED_ROLE_NAMES,
-    ROLE_DISPLAY_ORDER,
-    LEADERSHIP_ROLES,
-    SPEAKER_ROLES,
-    ALL_ACCREDITED_ROLES,
-    ROLE_ICJ_PRESIDENT,
-    ROLE_JUDGE,
-    ROLE_CHIEF_PROSECUTOR,
-    ROLE_PROSECUTOR,
-    ROLE_MODERATOR,
-    ROLE_PRESS,
-    ROLE_SPOKESPERSON,
-    ROLE_VERIFIED,
-    CHANNEL_ALIASES,
-    IDENTITY_ROLE_SPECS,
-    IDENTITY_BY_CODE,
-    LANG_CHANNEL_IDENTITY_CODES,
-    slug_match as _slug_match,
-)
-from cogs.delegation import (
-    ensure_role,
-    build_accreditation_panel,
-    build_identity_panel,
-    build_sg_appointments_panel,
-    sync_charter_pages,
-    sync_existing_country_shorts,
-    sync_signatories_channel,
-)
-from cogs.assembly import build_speakers_panel
-from cogs.voting import build_voting_panel
 from cogs.announcements import build_announcement_panel
 from cogs.applications import (
     CONTROL_TITLE_PREFIX,
@@ -44,9 +10,47 @@ from cogs.applications import (
     build_recruitment_control_panel,
     sync_moderator_role_permissions,
 )
-from cogs.tickets import build_ticket_panel, register_staff_member, TICKET_CATEGORY_NAME
-from cogs.treaties_icj import build_treaty_panel, build_icj_panel, build_chambers_panel, build_prosecution_panel
+from cogs.assembly import build_speakers_panel
+from cogs.delegation import (
+    build_accreditation_panel,
+    build_identity_panel,
+    build_sg_appointments_panel,
+    ensure_role,
+    sync_charter_pages,
+    sync_existing_country_shorts,
+    sync_signatories_channel,
+)
 from cogs.moderation import build_chat_reset_panel
+from cogs.tickets import TICKET_CATEGORY_NAME, build_ticket_panel, register_staff_member
+from cogs.treaties_icj import build_chambers_panel, build_icj_panel, build_prosecution_panel, build_treaty_panel
+from cogs.voting import build_voting_panel
+from utils.branding import CHARTER_CODE, SERVER_DESCRIPTION
+from utils.constants import (
+    ALL_ACCREDITED_ROLES,
+    CHANNEL_ALIASES,
+    HOISTED_ROLE_NAMES,
+    IDENTITY_BY_CODE,
+    IDENTITY_ROLE_SPECS,
+    LANG_CHANNEL_IDENTITY_CODES,
+    LEADERSHIP_ROLES,
+    ROLE_CHIEF_PROSECUTOR,
+    ROLE_DISPLAY_ORDER,
+    ROLE_ICJ_PRESIDENT,
+    ROLE_JUDGE,
+    ROLE_MODERATOR,
+    ROLE_PRESS,
+    ROLE_PROSECUTOR,
+    ROLE_SPECS,
+    ROLE_SPOKESPERSON,
+    ROLE_VERIFIED,
+    SPEAKER_ROLES,
+)
+from utils.constants import slug_match as _slug_match
+from utils.info_channels import sync_info_and_rules_channels
+from utils.storage import embassies_storage, gazette_storage, summits_storage, tickets_storage
+from utils.un_gazette import upsert_panel_message as _upsert_panel
+
+logger = logging.getLogger("LeagueOfNationsBot.ServerSetup")
 
 CATEGORIES = {
     "public": "📢 CEMİYET · GENEL & OFFICIAL",
@@ -55,9 +59,8 @@ CATEGORIES = {
     "admin": "🛡️ SEKRETERLİK · STAFF & ADMIN",
 }
 
-SERVER_DESCRIPTION_TEXT = (
-    "Parlamentum oyun içi KURGU/ROLEPLAY sunucusu. Gerçek kurum/devlet bağı yoktur. | Fictional Game RP Only (TR/EN/FR)"
-)
+# Guild description shown on Community servers (configurable: branding.server_description).
+SERVER_DESCRIPTION_TEXT = SERVER_DESCRIPTION
 
 CATEGORY_ALIASES = {
     "public": ["📢 CEMİYET · GENEL & OFFICIAL", "📢 MİLLETLER CEMİYETİ · GENEL & RESMÎ"],
@@ -69,7 +72,7 @@ CATEGORY_ALIASES = {
 
 def build_charter_embed() -> discord.Embed:
     embed = discord.Embed(
-        title="📜 KURULUŞ ŞARTI · LEAGUE CHARTER (MC-KS-001 v2.0)",
+        title=f"📜 KURULUŞ ŞARTI · LEAGUE CHARTER ({CHARTER_CODE} v2.0)",
         description=(
             "**🇹🇷 Türkçe · Temel Esaslar:**\n"
             "• **Üç Ana Organ (Md. 3):** Genel Kurul, Genel Sekreterlik ve **5 Yargıçlı Uluslararası Yargı Divanı**.\n"
@@ -85,7 +88,7 @@ def build_charter_embed() -> discord.Embed:
         ),
         colour=0xD97706,
     )
-    embed.set_footer(text="MC-KS-001 v2.0 · Milletler Cemiyeti / League of Nations")
+    embed.set_footer(text=f"{CHARTER_CODE} v2.0 · Milletler Cemiyeti / League of Nations")
     return embed
 
 
@@ -116,7 +119,7 @@ def _text_ow(roles: dict, bot_member: discord.Member, default_role: discord.Role
                 view_channel=True,
                 send_messages=True,
                 attach_files=allow_media,
-                embed_links=True if allow_media else False,
+                embed_links=bool(allow_media),
             )
     for rname in viewers or []:
         if rname in roles and rname not in (writers or []):
@@ -201,14 +204,14 @@ async def _ensure_extra_lang_channels(
 def _build_extra_lang_pos_payload(chat_cat: discord.CategoryChannel | None, voice_comm_cat: discord.CategoryChannel | None) -> list[dict]:
     """Build channel position updates placing extra language channels immediately after es-chat."""
     payload: list[dict] = []
-    for cat, getter, anchor_alias, is_voice in (
+    for cat, getter, anchor_alias, _is_voice in (
         (chat_cat, lambda c: c.text_channels, ["es-chat"], False),
         (voice_comm_cat, lambda c: c.voice_channels, ["es-chat"], True),
     ):
         if not cat:
             continue
         channels = sorted(getter(cat), key=lambda x: (x.position, x.id))
-        anchor = discord.utils.find(lambda c: _slug_match(c.name, anchor_alias), channels)
+        anchor = discord.utils.find(lambda c, al=anchor_alias: _slug_match(c.name, al), channels)
         if not anchor:
             continue
         extras = [
@@ -238,7 +241,7 @@ async def ensure_community_language_channels_and_info(guild: discord.Guild) -> l
     for _code, rname, rcol, aliases, _desc in IDENTITY_ROLE_SPECS:
         if rname not in roles:
             roles[rname] = await ensure_role(guild, rname, rcol, aliases)
-    for rname, rcol, aliases in ROLE_SPECS:
+    for rname, _rcol, _aliases in ROLE_SPECS:
         if rname not in roles:
             r = discord.utils.get(guild.roles, name=rname)
             if r:
@@ -258,7 +261,7 @@ async def ensure_community_language_channels_and_info(guild: discord.Guild) -> l
         pos_payload = _build_extra_lang_pos_payload(chat_cat, voice_comm_cat)
         if pos_payload:
             try:
-                await guild._state.http.bulk_channel_update(guild.id, pos_payload, reason="MC-KS-001 dil kanalları sıralaması")
+                await guild._state.http.bulk_channel_update(guild.id, pos_payload, reason=f"{CHARTER_CODE} dil kanalları sıralaması")
             except Exception:
                 pass
 
@@ -316,7 +319,7 @@ async def _apply_community_entry_gate(
 
     for cat, desired in cat_ow_map:
         if cat and cat.overwrites != desired:
-            await cat.edit(overwrites=desired, reason="MC-KS-001 kayıt giriş kapısı kategori izinleri")
+            await cat.edit(overwrites=desired, reason=f"{CHARTER_CODE} kayıt giriş kapısı kategori izinleri")
 
     readonly_slugs = ["kurallar-rules", "uluslar-nations", "milletler-nations", "diller-languages"]
     media_allowed_slugs = ["medya-media", "mizah-memes"]
@@ -353,7 +356,7 @@ async def _apply_community_entry_gate(
                 continue
 
             if ch.overwrites != desired:
-                await ch.edit(overwrites=desired, reason="MC-KS-001 kayıt giriş kapısı kanal izinleri")
+                await ch.edit(overwrites=desired, reason=f"{CHARTER_CODE} kayıt giriş kapısı kanal izinleri")
 
 
 def _voice_ow(roles: dict, bot_member: discord.Member, default_role: discord.Role, everyone_view: bool = True, public_speak: bool = False, speakers=None, moderators=None, viewers=None, allow_media: bool = True):
@@ -414,7 +417,7 @@ async def _ensure_or_rename_role(guild: discord.Guild, rname: str, rcol: int, al
     if existing:
         if existing.hoist != want_hoist:
             try:
-                await existing.edit(hoist=want_hoist, reason="MC-KS-001 ayrı rol görünümü (hoist) senkronizasyonu")
+                await existing.edit(hoist=want_hoist, reason=f"{CHARTER_CODE} ayrı rol görünümü (hoist) senkronizasyonu")
             except Exception:
                 pass
         return existing
@@ -422,14 +425,14 @@ async def _ensure_or_rename_role(guild: discord.Guild, rname: str, rcol: int, al
         old = discord.utils.get(guild.roles, name=alias)
         if old:
             try:
-                await old.edit(name=rname, colour=discord.Colour(rcol), hoist=want_hoist, reason="MC-KS-001 TR/EN bilingual role update")
+                await old.edit(name=rname, colour=discord.Colour(rcol), hoist=want_hoist, reason=f"{CHARTER_CODE} TR/EN bilingual role update")
                 return old
             except Exception:
                 return old
     created = await ensure_role(guild, rname, rcol)
     if created and created.hoist != want_hoist:
         try:
-            await created.edit(hoist=want_hoist, reason="MC-KS-001 ayrı rol görünümü (hoist) senkronizasyonu")
+            await created.edit(hoist=want_hoist, reason=f"{CHARTER_CODE} ayrı rol görünümü (hoist) senkronizasyonu")
         except Exception:
             pass
     return created
@@ -481,7 +484,7 @@ async def _organize_role_hierarchy(guild: discord.Guild, bot_member: discord.Mem
     changed = {r: pos for r, pos in positions.items() if r.position != pos}
     if changed:
         try:
-            await guild.edit_role_positions(positions=positions, reason="MC-KS-001 ayrı rol hiyerarşisi düzenlemesi")
+            await guild.edit_role_positions(positions=positions, reason=f"{CHARTER_CODE} ayrı rol hiyerarşisi düzenlemesi")
         except Exception as exc:
             logger.warning("Rol sırası düzenlenemedi: %s", exc)
 
@@ -504,7 +507,7 @@ async def _lock_nickname_permissions(guild: discord.Guild, bot_member: discord.M
             new_perms = discord.Permissions(perms.value)
             new_perms.update(change_nickname=False)
             try:
-                await role.edit(permissions=new_perms, reason="MC-KS-001 Takma Ad Kilidi (Bot Yönetimi)")
+                await role.edit(permissions=new_perms, reason=f"{CHARTER_CODE} Takma Ad Kilidi (Bot Yönetimi)")
                 updated.append(role.name)
             except Exception:
                 pass
@@ -526,7 +529,7 @@ async def run_auto_setup(guild: discord.Guild, clean_empty_legacy: bool = True) 
         sys_role = discord.utils.get(guild.roles, name=sys_name)
         if sys_role and not sys_role.hoist:
             try:
-                await sys_role.edit(hoist=True, reason="MC-KS-001 ayrı rol görünümü (hoist)")
+                await sys_role.edit(hoist=True, reason=f"{CHARTER_CODE} ayrı rol görünümü (hoist)")
             except Exception:
                 pass
     if guild.me:
@@ -538,7 +541,7 @@ async def run_auto_setup(guild: discord.Guild, clean_empty_legacy: bool = True) 
         try:
             await guild.edit(
                 description=SERVER_DESCRIPTION_TEXT,
-                reason="MC-KS-001 Parlamentum çok dilli sunucu açıklaması",
+                reason=f"{CHARTER_CODE} server description (branding.server_description)",
             )
         except Exception as exc:
             logger.warning("Sunucu açıklaması güncellenemedi: %s", exc)
@@ -578,7 +581,7 @@ async def run_auto_setup(guild: discord.Guild, clean_empty_legacy: bool = True) 
                 old_cat = discord.utils.get(guild.categories, name=alias)
                 if old_cat:
                     try:
-                        await old_cat.edit(name=cname, reason="MC-KS-001 TR/EN kategori güncellemesi")
+                        await old_cat.edit(name=cname, reason=f"{CHARTER_CODE} TR/EN kategori güncellemesi")
                     except Exception:
                         pass
                     cat = old_cat
@@ -602,9 +605,9 @@ async def run_auto_setup(guild: discord.Guild, clean_empty_legacy: bool = True) 
     text_specs = [
         ("public", 0, "📢│duyurular-announcements", CHANNEL_ALIASES["duyurular-announcements"], "📢 Resmî Duyurular / Official League Announcements", _text_ow(roles, bot_member, everyone, everyone_view=False, viewers=gate_viewers, writers=LEADERSHIP_ROLES + [ROLE_SPOKESPERSON])),
         ("public", 1, "📰│resmi-gazete-official-gazette", CHANNEL_ALIASES["resmi-gazete-official-gazette"], "📰 Cemiyet Resmî Gazetesi / Official Gazette · Kararlar, Antlaşmalar, Hükümler", _text_ow(roles, bot_member, everyone, everyone_view=False, viewers=gate_viewers)),
-        ("public", 2, "📜│tuzuk-charter", CHANNEL_ALIASES["tuzuk-charter"], "📜 Kuruluş Şartı / League Charter (MC-KS-001 v2.0)", _text_ow(roles, bot_member, everyone, everyone_view=False, viewers=gate_viewers, writers=LEADERSHIP_ROLES)),
-        ("public", 3, "✍️│imzaci-devletler-signatories", CHANNEL_ALIASES["imzaci-devletler-signatories"], "✍️ EK II · Kuruluş Şartı İmzacı Devletler Sicili / Charter Signatories Roll (MC-KS-001)", _text_ow(roles, bot_member, everyone, everyone_view=False, viewers=gate_viewers)),
-        ("public", 4, "🚪│kayit-masasi-register", CHANNEL_ALIASES["akreditasyon-accreditation"], "🚪 Giriş Kayıt & Rol Kapısı / Registration & Auto-Role Gate (MC-KS-001)", _text_ow(roles, bot_member, everyone, everyone_view=True, everyone_send=False, writers=LEADERSHIP_ROLES)),
+        ("public", 2, "📜│tuzuk-charter", CHANNEL_ALIASES["tuzuk-charter"], f"📜 Kuruluş Şartı / League Charter ({CHARTER_CODE} v2.0)", _text_ow(roles, bot_member, everyone, everyone_view=False, viewers=gate_viewers, writers=LEADERSHIP_ROLES)),
+        ("public", 3, "✍️│imzaci-devletler-signatories", CHANNEL_ALIASES["imzaci-devletler-signatories"], f"✍️ EK II · Kuruluş Şartı İmzacı Devletler Sicili / Charter Signatories Roll ({CHARTER_CODE})", _text_ow(roles, bot_member, everyone, everyone_view=False, viewers=gate_viewers)),
+        ("public", 4, "🚪│kayit-masasi-register", CHANNEL_ALIASES["akreditasyon-accreditation"], f"🚪 Giriş Kayıt & Rol Kapısı / Registration & Auto-Role Gate ({CHARTER_CODE})", _text_ow(roles, bot_member, everyone, everyone_view=True, everyone_send=False, writers=LEADERSHIP_ROLES)),
         ("public", 5, "🎫│destek-masasi-tickets", CHANNEL_ALIASES["destek-masasi-tickets"], "🎫 Sekreterlik, Arabuluculuk, Divan & OOC Destek / Support Ticket Desk", _text_ow(roles, bot_member, everyone, everyone_view=False, viewers=gate_viewers, writers=LEADERSHIP_ROLES)),
         ("public", 6, "📝│basvuru-odasi-applications", CHANNEL_ALIASES["basvuru-odasi-applications"], "📝 Gazeteci (Basın), Moderatör & Admin Başvuru Odası / Press, Moderator & Admin Applications", _text_ow(roles, bot_member, everyone, everyone_view=False, viewers=gate_viewers, writers=LEADERSHIP_ROLES)),
         ("assembly", 0, "🏛️│genel-kurul-assembly", CHANNEL_ALIASES["genel-kurul-assembly"], "🏛️ Genel Kurul Müzakere Salonu / General Assembly Hall (Yalnızca Yetkili Delegeler · Accredited Delegates Only)", _text_ow(roles, bot_member, everyone, everyone_view=False, viewers=gate_viewers, writers=SPEAKER_ROLES)),
@@ -640,7 +643,7 @@ async def run_auto_setup(guild: discord.Guild, clean_empty_legacy: bool = True) 
 
     for cat_key, pos, name, aliases, topic, ow in text_specs:
         cat = cats[cat_key]
-        existing = discord.utils.find(lambda c: c.id not in managed_ids and _slug_match(c.name, aliases), guild.text_channels)
+        existing = discord.utils.find(lambda c, al=aliases: c.id not in managed_ids and _slug_match(c.name, al), guild.text_channels)
         if not existing:
             ch = await guild.create_text_channel(name, category=cat, topic=topic, overwrites=ow, position=pos)
             text_summary.append(f"+ #{ch.name}")
@@ -653,7 +656,7 @@ async def run_auto_setup(guild: discord.Guild, clean_empty_legacy: bool = True) 
 
     for cat_key, pos, name, aliases, ulimit, ow in voice_specs:
         cat = cats[cat_key]
-        existing = discord.utils.find(lambda c: c.id not in managed_ids and _slug_match(c.name, aliases), guild.voice_channels)
+        existing = discord.utils.find(lambda c, al=aliases: c.id not in managed_ids and _slug_match(c.name, al), guild.voice_channels)
         if not existing:
             vc = await guild.create_voice_channel(name, category=cat, overwrites=ow, user_limit=ulimit, position=pos)
             voice_summary.append(f"+ 🔊 {vc.name}")
@@ -747,7 +750,7 @@ async def run_auto_setup(guild: discord.Guild, clean_empty_legacy: bool = True) 
     if nations_ch:
         if nations_ch.name != "🌍│uluslar-nations":
             try:
-                await nations_ch.edit(name="🌍│uluslar-nations", reason="MC-KS-001 uluslar-nations kanal adı güncellemesi")
+                await nations_ch.edit(name="🌍│uluslar-nations", reason=f"{CHARTER_CODE} uluslar-nations kanal adı güncellemesi")
             except Exception:
                 pass
         e, v = build_identity_panel()
@@ -784,7 +787,7 @@ async def run_auto_setup(guild: discord.Guild, clean_empty_legacy: bool = True) 
         if "cemiyet-konseyi" in ch.name.lower():
             if not has_msgs:
                 try:
-                    await ch.delete(reason="MC-KS-001 kurulumunda kaldırılan boş P5 Konseyi kanalı temizlendi")
+                    await ch.delete(reason=f"{CHARTER_CODE} kurulumunda kaldırılan boş P5 Konseyi kanalı temizlendi")
                     cleaned.append(f"#{ch.name} (eski P5)")
                 except Exception:
                     preserved.append(f"#{ch.name}")
@@ -804,7 +807,7 @@ async def run_auto_setup(guild: discord.Guild, clean_empty_legacy: bool = True) 
         is_known_duplicate = _slug_match(ch.name, duplicate_text_aliases) or norm_name in starter_exact_names
         if clean_empty_legacy and is_known_duplicate and not has_msgs:
             try:
-                await ch.delete(reason="MC-KS-001 kurulumu: boş eski/tekrarlayan kanal temizlendi")
+                await ch.delete(reason=f"{CHARTER_CODE} kurulumu: boş eski/tekrarlayan kanal temizlendi")
                 cleaned.append(f"#{ch.name}")
             except Exception:
                 preserved.append(f"#{ch.name}")
@@ -818,7 +821,7 @@ async def run_auto_setup(guild: discord.Guild, clean_empty_legacy: bool = True) 
         is_starter_voice = norm_vc in starter_exact_names
         if clean_empty_legacy and is_starter_voice and len(vc.members) == 0:
             try:
-                await vc.delete(reason="MC-KS-001 kurulumu: boş varsayılan başlangıç ses kanalı temizlendi")
+                await vc.delete(reason=f"{CHARTER_CODE} kurulumu: boş varsayılan başlangıç ses kanalı temizlendi")
                 cleaned.append(f"🔊 {vc.name}")
             except Exception:
                 preserved.append(f"🔊 {vc.name}")
@@ -857,6 +860,9 @@ async def run_auto_setup(guild: discord.Guild, clean_empty_legacy: bool = True) 
         info_cat = discord.utils.find(lambda c: "bilgilendirme" in c.name.lower(), guild.categories)
         mc_world_cat = discord.utils.find(lambda c: "league of nations" in c.name.lower() and c.id not in managed_cat_ids, guild.categories)
         support_cat = discord.utils.find(lambda c: "support" in c.name.lower() and c.id not in managed_cat_ids, guild.categories)
+        # Resolve these before they are used for category ordering below.
+        chat_cat = discord.utils.find(lambda c: ("sohbet" in c.name.lower() or "chat" in c.name.lower()) and "diplomatik" not in c.name.lower(), guild.categories)
+        voice_comm_cat = discord.utils.find(lambda c: "ses kanalları" in c.name.lower() or "voice channels" in c.name.lower(), guild.categories)
 
         ordered_cats: list[discord.CategoryChannel] = []
         for c in (info_cat, cats.get("public"), cats.get("assembly"), mc_world_cat, cats.get("voice"), chat_cat, voice_comm_cat):
@@ -871,7 +877,7 @@ async def run_auto_setup(guild: discord.Guild, clean_empty_legacy: bool = True) 
 
         cat_payload = [{"id": c.id, "position": idx} for idx, c in enumerate(ordered_cats)]
         if cat_payload:
-            await guild._state.http.bulk_channel_update(guild.id, cat_payload, reason="MC-KS-001 düzenli kategori sıralaması")
+            await guild._state.http.bulk_channel_update(guild.id, cat_payload, reason=f"{CHARTER_CODE} düzenli kategori sıralaması")
 
         pos_payload: list[dict] = []
         for cat_key, ch_list in (
@@ -895,14 +901,12 @@ async def run_auto_setup(guild: discord.Guild, clean_empty_legacy: bool = True) 
             for idx, vc in enumerate(ordered_vc):
                 pos_payload.append({"id": vc.id, "position": idx, "parent_id": vcat.id})
 
-        chat_cat = discord.utils.find(lambda c: ("sohbet" in c.name.lower() or "chat" in c.name.lower()) and "diplomatik" not in c.name.lower(), guild.categories)
-        voice_comm_cat = discord.utils.find(lambda c: "ses kanalları" in c.name.lower() or "voice channels" in c.name.lower(), guild.categories)
         pos_payload.extend(_build_extra_lang_pos_payload(chat_cat, voice_comm_cat))
 
         if pos_payload:
-            await guild._state.http.bulk_channel_update(guild.id, pos_payload, reason="MC-KS-001 düzenli kategori ve kanal sıralaması")
+            await guild._state.http.bulk_channel_update(guild.id, pos_payload, reason=f"{CHARTER_CODE} düzenli kategori ve kanal sıralaması")
     except Exception:
-        pass
+        logger.warning("Category/channel ordering could not be applied", exc_info=True)
 
     return {
         "roles_count": len(roles),

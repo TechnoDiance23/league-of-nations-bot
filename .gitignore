@@ -3,18 +3,31 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Environment variables
+# Environment variables and local configuration (may contain secrets or server IDs)
 .env
+.env.*
+!.env.example
+config/bot.json
 
-# Data and logs
-data/*.json
+# Runtime data, backups and logs (contain user data - never commit)
+data/*
 !data/.gitkeep
+backups/
 *.log
 
 # Virtual environments
 venv/
 .venv/
 env/
+
+# Tooling
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
 
 # IDE files
 .vscode/

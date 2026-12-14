@@ -8,7 +8,7 @@ from discord.ext import commands
 
 from utils.constants import slug_match as _slug_match
 
-logger = logging.getLogger("InternationalDiplomaticBot.ChatGuard")
+logger = logging.getLogger("LeagueOfNationsBot.ChatGuard")
 
 MEDIA_ALLOWED_SLUGS = ("medya-media", "mizah-memes")
 LOUNGE_VOICE_SLUGS = ("delege dinlenme · lounge", "delege dinlenme")
@@ -94,7 +94,7 @@ def _is_media_url(url: str) -> bool:
         return True
     if host in DISCORD_CDN_HOSTS and ("/attachments/" in path or "/external/" in path or "/ephemeral-attachments/" in path):
         return True
-    if host in ("imgur.com", "i.imgur.com") and (path.endswith(MEDIA_FILE_EXTS) or path.startswith("/a/") or path.startswith("/gallery/")):
+    if host in ("imgur.com", "i.imgur.com") and (path.endswith(MEDIA_FILE_EXTS) or path.startswith(("/a/", "/gallery/"))):
         return True
     return path.endswith(MEDIA_FILE_EXTS)
 
@@ -122,11 +122,7 @@ def _container_has_blocked_media(obj) -> bool:
                 return True
 
     content = getattr(obj, "content", None) or ""
-    for url in _URL_RE.findall(content):
-        if _is_media_url(url):
-            return True
-
-    return False
+    return any(_is_media_url(url) for url in _URL_RE.findall(content))
 
 
 def message_has_blocked_media(message) -> bool:

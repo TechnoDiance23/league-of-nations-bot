@@ -1,6 +1,8 @@
 import discord
 
-from utils.constants import CHANNEL_ALIASES, slug_match as _slug_match
+from utils.branding import CHARTER_CODE
+from utils.constants import CHANNEL_ALIASES
+from utils.constants import slug_match as _slug_match
 
 SILENT_EVERYONE_SPACER = "_ _\n@everyone\n_ _"
 _ALLOW_EVERYONE = discord.AllowedMentions(everyone=True)
@@ -236,12 +238,12 @@ def build_welcome_announcement_messages(guild: discord.Guild | None = None) -> l
             "━━━━━━━━━━━━━━━━━━━━\n"
             "**🇹🇷 Türkçe:**\n"
             f"Milletler Cemiyeti resmi diplomasi sunucusu tüm organlarıyla faaliyete geçmiştir. "
-            f"Kuruluş Şartı (**MC-KS-001**) ile egemen eşitlik (`1 Devlet = 1 Eşit Oy`) ilkesi geçerlidir.\n"
+            f"Kuruluş Şartı (**{CHARTER_CODE}**) ile egemen eşitlik (`1 Devlet = 1 Eşit Oy`) ilkesi geçerlidir.\n"
             f"• Tüzük & Şart İmza Odası / Charter & Signing: {charter_ref}\n"
             f"• Giriş Kayıt & Rol Kapısı / Registration Gate: {acc_ref}\n"
             f"• İmzacı Devletler Sicili: {sig_ref}\n\n"
             "**🇬🇧 English:**\n"
-            f"The official League of Nations diplomatic server is now active under Charter **MC-KS-001** (`1 State = 1 Equal Vote`). "
+            f"The official League of Nations diplomatic server is now active under Charter **{CHARTER_CODE}** (`1 State = 1 Equal Vote`). "
             f"Complete registration in {acc_ref}, then read & sign the Charter in {charter_ref}."
         ),
         (

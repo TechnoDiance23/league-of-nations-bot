@@ -2,9 +2,11 @@ import logging
 from functools import lru_cache
 from pathlib import Path
 
+from utils.config import get_config
 
-log = logging.getLogger("InternationalDiplomaticBot.Translation")
-LANGUAGE_ID_MODEL = Path("/opt/league-translation/lid.176.ftz")
+log = logging.getLogger("LeagueOfNationsBot.Translation")
+# fastText lid.176 model (CC BY-SA 3.0, downloaded separately; see THIRD_PARTY_NOTICES.md).
+LANGUAGE_ID_MODEL = Path(get_config()["translation"]["language_id_model_path"])
 
 # Base languages in the TranslateGemma WMT24++ evaluation, plus English.
 NATURAL_LANGUAGE_NAMES = {

@@ -1,10 +1,17 @@
+import logging
 import uuid
 from datetime import datetime, timedelta
+
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from utils.storage import votes_storage, resolutions_storage, delegates_storage
+from cogs.delegation import (
+    assign_head_of_delegation,
+    assign_institutional_chair,
+    resolve_member,
+)
+from utils.branding import CHARTER_CODE
 from utils.constants import (
     ROLE_ADMIN,
     ROLE_COUNCIL_CHAIR,
@@ -15,21 +22,21 @@ from utils.constants import (
     ROLE_SG,
     can_member_speak_in_assembly,
     can_member_vote_for_state,
+    effective_role_names,
     resolve_panel_channel,
 )
-from utils.embed_factory import voting_embed, resolution_archive_embed, compute_vote_outcome
+from utils.embed_factory import compute_vote_outcome, resolution_archive_embed, voting_embed
+from utils.storage import delegates_storage, next_sequential_id, resolutions_storage, votes_storage
+from utils.timeutil import utcnow
 from utils.un_gazette import (
     get_country_record,
-    save_country_record,
     normalize_country_key,
     publish_to_gazette,
+    save_country_record,
     upsert_panel_message,
 )
-from cogs.delegation import (
-    assign_head_of_delegation,
-    assign_institutional_chair,
-    resolve_member,
-)
+
+log = logging.getLogger("LeagueOfNationsBot.Voting")
 
 DURATIONS = {
     "1m": ("⚡ 1 Dk (Hızlı)", 60),
@@ -76,7 +83,7 @@ def can_manage_vote(member: discord.Member, author_id: str) -> bool:
     mid = getattr(member, "id", None)
     if (mid is not None and str(mid) == str(author_id)) or getattr(getattr(member, "guild_permissions", None), "administrator", False):
         return True
-    if {r.name for r in getattr(member, "roles", ())} & {ROLE_SG, ROLE_GA_PRESIDENT, ROLE_COUNCIL_CHAIR, ROLE_ADMIN}:
+    if effective_role_names(member) & {ROLE_SG, ROLE_GA_PRESIDENT, ROLE_COUNCIL_CHAIR, ROLE_ADMIN}:
         return True
     rec = delegates_storage.get(str(mid), {}) if mid is not None else {}
     return rec.get("office_code") in {"SG", "DSG", "GKB", "GKB-V", "ŞB"}
@@ -85,7 +92,7 @@ def can_manage_vote(member: discord.Member, author_id: str) -> bool:
 def _can_launch_election(member: discord.Member, office_key: str) -> bool:
     if can_manage_vote(member, ""):
         return True
-    role_names = {r.name for r in getattr(member, "roles", ())}
+    role_names = effective_role_names(member)
     rec = delegates_storage.get(str(member.id), {}) or {}
     if office_key == "HEAD_DEL":
         return can_member_vote_for_state(member, rec)
@@ -107,6 +114,17 @@ def find_state_head_of_delegation(nation: str) -> dict | None:
         if rec.get("office_code") == "Del.B." or rec.get("office_role_name") == ROLE_HEAD_OF_DELEGATION:
             return rec
     return None
+
+
+# Offices that may replace a state vote already cast by a lower-ranked delegate:
+# a Head of Delegation overrides anyone; a Primary Representative overrides an
+# Alternate (Art. 9.3). Otherwise the first authorised vote is the state's vote.
+def may_override_state_vote(new_office_code: str | None, previous_office_code: str | None) -> bool:
+    if new_office_code == "Del.B.":
+        return previous_office_code != "Del.B."
+    if new_office_code == "Asil":
+        return previous_office_code == "Yedek"
+    return False
 
 
 def check_state_voter_eligibility(
@@ -161,8 +179,8 @@ def check_state_voter_eligibility(
 
     if existing_vote and existing_vote.get("user_id") != str(user_id):
         prev_code = existing_vote.get("office_code")
-        if office_code == "Del.B." and prev_code != "Del.B.":
-            return True, (voter_key, nation, "Del.B."), ""
+        if may_override_state_vote(office_code, prev_code):
+            return True, (voter_key, nation, office_code), ""
         return (
             False,
             None,
@@ -294,7 +312,7 @@ class VoteModal(discord.ui.Modal, title="Önerge Sun · Submit Assembly Motion")
 
         vote_id = str(uuid.uuid4())[:8]
         label, dur_secs = DURATIONS.get(self.duration_key, ("24h", 86400))
-        expires_at = (datetime.utcnow() + timedelta(seconds=dur_secs)).isoformat() if dur_secs > 0 else None
+        expires_at = (utcnow() + timedelta(seconds=dur_secs)).isoformat() if dur_secs > 0 else None
 
         vote_data = {
             "id": vote_id,
@@ -307,7 +325,7 @@ class VoteModal(discord.ui.Modal, title="Önerge Sun · Submit Assembly Motion")
             "author_name": interaction.user.display_name,
             "author_nation": author_nation,
             "sponsors": [],
-            "created_at": datetime.utcnow().isoformat(),
+            "created_at": utcnow().isoformat(),
             "expires_at": expires_at,
             "votes": {},
             "is_closed": False,
@@ -356,7 +374,6 @@ class VoteActionView(discord.ui.View):
 
         user_id = str(interaction.user.id)
         mode = vote_data.get("mode", "state")
-        user_data = delegates_storage.get(user_id)
 
         if mode == "state":
             res = await _validate_state_voter(interaction, vote_data)
@@ -657,7 +674,7 @@ async def _create_and_post_election(
 
     vote_id = f"EL-{str(uuid.uuid4())[:6]}"
     label, dur_secs = DURATIONS.get(duration_key, ("📅 24 Saat", 86400))
-    expires_at = (datetime.utcnow() + timedelta(seconds=dur_secs)).isoformat() if dur_secs > 0 else None
+    expires_at = (utcnow() + timedelta(seconds=dur_secs)).isoformat() if dur_secs > 0 else None
     user_data = delegates_storage.get(str(interaction.user.id), {}) or {}
 
     vote_data = {
@@ -674,7 +691,7 @@ async def _create_and_post_election(
         "author_id": str(interaction.user.id),
         "author_name": interaction.user.display_name,
         "author_nation": user_data.get("nation") or "Yönetim",
-        "created_at": datetime.utcnow().isoformat(),
+        "created_at": utcnow().isoformat(),
         "expires_at": expires_at,
         "votes": {},
         "is_closed": False,
@@ -780,13 +797,34 @@ class ElectionLauncherView(discord.ui.View):
         )
 
 
+# Votes currently being finalised in this process. The close button and the
+# expiry loop can race; finalisation awaits Discord calls, so the closed flag
+# must be persisted before the first await and re-entry must be refused.
+_FINALIZING: set[str] = set()
+
+
 async def finalize_vote(bot: commands.Bot, vote_id: str):
     """Close vote or election, grant roles or archive resolution, and publish to Official Gazette."""
+    if vote_id in _FINALIZING:
+        return
     vote_data = votes_storage.get(vote_id)
     if not vote_data or vote_data.get("is_closed"):
         return
+    _FINALIZING.add(vote_id)
+    try:
+        vote_data["is_closed"] = True
+        votes_storage.set(vote_id, vote_data)
+        await _finalize_closed_vote(bot, vote_id, vote_data)
+    finally:
+        _FINALIZING.discard(vote_id)
 
-    vote_data["is_closed"] = True
+
+def next_resolution_id(year: int | None = None) -> str:
+    year = year or utcnow().year
+    return next_sequential_id(resolutions_storage, "MC-KARAR", year, sep="/")
+
+
+async def _finalize_closed_vote(bot: commands.Bot, vote_id: str, vote_data: dict):
     is_election = vote_data.get("kind") == "election"
 
     channel = bot.get_channel(vote_data.get("channel_id"))
@@ -884,10 +922,7 @@ async def finalize_vote(bot: commands.Bot, vote_id: str):
                 save_country_record(crec)
 
     if passed:
-        existing_res = resolutions_storage.read()
-        res_num = len(existing_res) + 1
-        year = datetime.utcnow().year
-        res_id = f"MC-KARAR/{year}/{res_num:03d}"
+        res_id = next_resolution_id()
 
         res_record = {
             "res_id": res_id,
@@ -895,7 +930,7 @@ async def finalize_vote(bot: commands.Bot, vote_id: str):
             "text": vote_data["description"],
             "mode_text": "Milletler Cemiyeti Genel Kurulu (Madde 15)" if vote_data.get("organ") == "GA" else "Bireysel Oylama",
             "author": f"{vote_data['author_name']} ({vote_data['author_nation']})",
-            "timestamp": datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC"),
+            "timestamp": utcnow().strftime("%d.%m.%Y %H:%M UTC"),
             "yes": yes_c,
             "no": no_c,
             "abstain": abs_c,
@@ -968,13 +1003,13 @@ def build_voting_panel() -> tuple[discord.Embed, discord.ui.View]:
     embed = discord.Embed(
         title="🏛️ GENEL KURUL OYLAMA MASASI · ASSEMBLY VOTING DESK",
         description=(
-            "**🇹🇷 Türkçe (MC-KS-001 Madde 13–18):**\n"
+            f"**🇹🇷 Türkçe ({CHARTER_CODE} Madde 13–18):**\n"
             "• **Delegeler & Bireysel Oy:** Genel Kurul'da yalnızca akredite **delegeler ve temsilciler** yazıp oy verebilir *(her delege 1 kişiyi temsil eder)*.\n"
             "• **Eşit Devlet Oyu (1 Devlet = 1 Oy):** Atanmış **Delege Başkanı (`Del.B.`)** varsa devlet oyunu o kullanır; "
             "Delege Başkanı seçemeyen veya aralarında karar bildirip bildirmeyen devletlerden yetkili **1 delegenin** verdiği oy ülkenin oyu sayılır.\n"
             "• **Yeter Sayı:** Usul önergesi salt çoğunluk (**1/2**); yaptırım ve tüzük değişiklikleri **2/3 çoğunluk** iledir.\n"
             "• **Seçimler (`🗳️ Başkanlık & Delege Seçimi`):** **Genel Kurul Başkanı**, **Şûra Başkanı**, **Divan Başkanı** ve **Ülke Delege Başkanı** seçilir; kazananın rolü otomatik tanımlanır.\n\n"
-            "**🇬🇧 English (MC-KS-001 Articles 13–18):**\n"
+            f"**🇬🇧 English ({CHARTER_CODE} Articles 13–18):**\n"
             "• **Delegates:** Only accredited **delegates & representatives** may write and vote in the Assembly *(1 delegate = 1 person)*.\n"
             "• **1 State = 1 Equal Vote:** If a state has a registered **Head of Delegation (`Del.B.`)**, they cast the state vote; "
             "otherwise, any **1 authorized delegate** casting a vote counts as that country's official vote."
@@ -1006,10 +1041,10 @@ class VotingCog(commands.Cog):
 
     @tasks.loop(seconds=15)
     async def check_expired_votes(self):
-        now = datetime.utcnow()
+        now = utcnow()
         all_votes = votes_storage.read()
         for vote_id, vdata in list(all_votes.items()):
-            if vdata.get("is_closed"):
+            if not isinstance(vdata, dict) or vdata.get("is_closed"):
                 continue
             exp_str = vdata.get("expires_at")
             if exp_str:
@@ -1017,7 +1052,7 @@ class VotingCog(commands.Cog):
                     if now >= datetime.fromisoformat(exp_str):
                         await finalize_vote(self.bot, vote_id)
                 except Exception:
-                    pass
+                    log.exception("Could not finalise expired vote %s", vote_id)
 
     @check_expired_votes.before_loop
     async def before_check(self):

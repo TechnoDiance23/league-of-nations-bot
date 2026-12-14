@@ -1,20 +1,22 @@
 import uuid
-from datetime import datetime
+
 import discord
 from discord import app_commands
 from discord.ext import commands
 
+from utils.branding import community_label
+from utils.constants import can_member_represent_state_diplomacy
 from utils.storage import (
     ambassador_appointments_storage,
     delegates_storage,
     embassies_storage,
 )
-from utils.constants import can_member_represent_state_diplomacy
+from utils.timeutil import utcnow
 from utils.un_gazette import (
     get_country_record,
-    save_country_record,
     normalize_country_key,
     publish_to_gazette,
+    save_country_record,
 )
 
 
@@ -81,7 +83,7 @@ class CloseEmbassyView(discord.ui.View):
 
         rec["active"] = False
         rec["closed_by"] = user_data.get("nation", interaction.user.display_name)
-        rec["closed_at"] = datetime.utcnow().isoformat()
+        rec["closed_at"] = utcnow().isoformat()
         embassies_storage.set(self.record_id, rec)
 
         for item in self.children:
@@ -132,8 +134,8 @@ class NoteModal(discord.ui.Modal, title="Diplomatik Nota · Diplomatic Note"):
         save_country_record(sender_rec)
         save_country_record(target_rec)
 
-        note_no = f"NOTA-{datetime.utcnow().year}/{str(uuid.uuid4())[:6].upper()}"
-        visibility_tag = "🌐 AÇIK NOTA (Resmi Gazete)" if self.is_public else "🔒 KRİPTOLU / GİZLİ NOTA"
+        note_no = f"NOTA-{utcnow().year}/{str(uuid.uuid4())[:6].upper()}"
+        visibility_tag = "🌐 AÇIK NOTA (Resmi Gazete)" if self.is_public else "🔒 GİZLİ NOTA (yalnızca hedef temsilcilik görür; kriptografik olarak şifrelenmez)"
         color = 0xEF4444 if "Protesto" in self.note_type or "Ültimatom" in self.note_type else 0x1E3A8A
 
         embed = discord.Embed(
@@ -148,7 +150,7 @@ class NoteModal(discord.ui.Modal, title="Diplomatik Nota · Diplomatic Note"):
             ),
             colour=color,
         )
-        embed.set_footer(text=f"Diplomatic Cable · {datetime.utcnow().strftime('%d.%m.%Y %H:%M UTC')}")
+        embed.set_footer(text=f"Diplomatic Cable · {utcnow().strftime('%d.%m.%Y %H:%M UTC')}")
 
         target_ch = _find_country_channel(interaction.guild, target_rec["key"])
         delivered_msg = ""
@@ -249,7 +251,7 @@ class EmbassiesCog(commands.Cog):
                 "target_nation": hedef_ulke.strip(),
                 "target_key": target_key,
                 "active": True,
-                "created_at": datetime.utcnow().isoformat(),
+                "created_at": utcnow().isoformat(),
             })
             embed = discord.Embed(
                 title=f"🤝 {nation} ↔ {hedef_ulke.strip()} BÜYÜKELÇİLİĞİ AÇILDI",
@@ -289,13 +291,13 @@ class EmbassiesCog(commands.Cog):
                 "nation": nation,
                 "nation_key": nation_key,
                 "active": True,
-                "created_at": datetime.utcnow().isoformat(),
+                "created_at": utcnow().isoformat(),
             })
             embed = discord.Embed(
                 title=f"🛂 {nation.upper()} KONSOLOSLUĞU",
                 description=(
                     f"**{nation}** Konsolosluğu hizmete açılmıştır.\n\n"
-                    f"• Oyun içi (`parlamentum.org`) vatandaşlık, vize, çalışma izni veya **deport/sınır dışı** durumlarınızı buradan doğrudan yazarak konsolosluğa bildirebilirsiniz.\n"
+                    f"• Oyun içi (`{community_label('oyun')}`) vatandaşlık, vize, çalışma izni veya **deport/sınır dışı** durumlarınızı buradan doğrudan yazarak konsolosluğa bildirebilirsiniz.\n"
                     f"**Açan Yetkili:** <@{interaction.user.id}>"
                 ),
                 colour=0x1E3A8A,
@@ -320,7 +322,7 @@ class EmbassiesCog(commands.Cog):
                 "nation": nation,
                 "nation_key": nation_key,
                 "active": True,
-                "created_at": datetime.utcnow().isoformat(),
+                "created_at": utcnow().isoformat(),
             })
             embed = discord.Embed(
                 title=f"🏛️ {nation.upper()} MC DAİMİ TEMSİLCİLİĞİ",
@@ -330,7 +332,7 @@ class EmbassiesCog(commands.Cog):
             await ch.send(embed=embed)
             return await interaction.followup.send(f"✅ Cemiyet Daimi Temsilciliği açıldı: <#{ch.id}>", ephemeral=True)
 
-    @app_commands.command(name="nota-gonder", description="Başka bir ülkeye Açık veya Kriptolu (Gizli) resmi diplomatik nota gönderir")
+    @app_commands.command(name="nota-gonder", description="Başka bir ülkeye açık veya gizli (kriptografik olarak şifrelenmez) diplomatik nota gönderir")
     @app_commands.describe(hedef_ulke="Notanın muhatabı olan ülke", tur="Nota türü", gizlilik="Açık nota Resmi Gazete'de de yayınlanır")
     @app_commands.choices(
         tur=[
@@ -342,7 +344,7 @@ class EmbassiesCog(commands.Cog):
         ],
         gizlilik=[
             app_commands.Choice(name="🌐 Açık (Hedef Temsilcilik + Cemiyet Resmi Gazetesi)", value="public"),
-            app_commands.Choice(name="🔒 Kriptolu / Gizli (Yalnızca Hedef Temsilcilik)", value="secret"),
+            app_commands.Choice(name="🔒 Gizli (yalnızca hedef temsilcilik görür; kriptografik olarak şifrelenmez)", value="secret"),
         ],
     )
     async def cmd_send_note(

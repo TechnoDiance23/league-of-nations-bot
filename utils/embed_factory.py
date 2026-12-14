@@ -1,6 +1,10 @@
+from datetime import datetime, timezone
+from typing import Any, Dict, List
+
 import discord
-from datetime import datetime
-from typing import Dict, Any, List
+
+from utils.branding import CHARTER_CODE
+from utils.timeutil import utcnow
 
 BLUE_DIPLOMATIC = 0x1E3A8A
 GOLD_DIPLOMATIC = 0xD97706
@@ -92,7 +96,8 @@ def voting_embed(vote_data: Dict[str, Any], is_closed: bool = False) -> discord.
             f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
         ),
         colour=color,
-        timestamp=datetime.fromisoformat(vote_data.get("created_at", datetime.utcnow().isoformat())),
+        # Stored timestamps are naive UTC; mark them as UTC so Discord shows the right time.
+        timestamp=datetime.fromisoformat(vote_data.get("created_at", utcnow().isoformat())).replace(tzinfo=timezone.utc),
     )
 
     bar = create_progress_bar(yes_c, no_c, abs_c, total_slots=14)
@@ -120,7 +125,7 @@ def voting_embed(vote_data: Dict[str, Any], is_closed: bool = False) -> discord.
 
     author_name = vote_data.get("author_name", "Chair")
     author_nation = vote_data.get("author_nation", "League of Nations")
-    embed.set_footer(text=f"Sunan / Sponsor: {author_name} ({author_nation}) · MC-KS-001 · ID: {vote_data.get('id', 'N/A')}")
+    embed.set_footer(text=f"Sunan / Sponsor: {author_name} ({author_nation}) · {CHARTER_CODE} · ID: {vote_data.get('id', 'N/A')}")
     return embed
 
 
@@ -155,7 +160,7 @@ def speakers_list_embed(queue: List[Dict[str, Any]], current_speaker: Dict[str, 
     else:
         embed.add_field(name="📋 Bekleyen Sıra / Speakers Queue", value="*Sırada bekleyen yok / Queue is empty*", inline=False)
 
-    embed.set_footer(text="Milletler Cemiyeti · League of Nations (MC-KS-001)")
+    embed.set_footer(text=f"Milletler Cemiyeti · League of Nations ({CHARTER_CODE})")
     return embed
 
 
@@ -166,7 +171,7 @@ def resolution_archive_embed(res_data: Dict[str, Any]) -> discord.Embed:
         description=(
             f"**Konu / Subject:** {res_data.get('title', '-')}\n"
             f"**Organ / Body:** {res_data.get('mode_text', 'Genel Kurul · General Assembly')}\n"
-            f"**Tarih / Date:** {res_data.get('timestamp', datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC'))}\n"
+            f"**Tarih / Date:** {res_data.get('timestamp', utcnow().strftime('%Y-%m-%d %H:%M UTC'))}\n"
             f"**Sunan / Sponsor:** {res_data.get('author', '-')}\n\n"
             f"**KARAR METNİ / TEXT OF RESOLUTION:**\n"
             f"```text\n{res_data.get('text', '-')}\n```\n"
@@ -177,5 +182,5 @@ def resolution_archive_embed(res_data: Dict[str, Any]) -> discord.Embed:
         ),
         colour=GREEN_ACCEPTED,
     )
-    embed.set_footer(text="Resmî Karar Sicili · Official Resolution Register (MC-KS-001)")
+    embed.set_footer(text=f"Resmî Karar Sicili · Official Resolution Register ({CHARTER_CODE})")
     return embed

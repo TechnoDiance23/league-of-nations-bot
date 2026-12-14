@@ -1,47 +1,11 @@
 """Peace & Crisis Summits system for war mediation, ceasefire talks, and bilateral/multilateral diplomacy."""
-from datetime import datetime, timezone
 import io
 import re
+
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from utils.storage import (
-    countries_storage,
-    delegates_storage,
-    signatories_storage,
-    sticky_roles_storage,
-    summits_storage,
-    tickets_storage,
-    treaties_storage,
-)
-from utils.constants import (
-    LEADERSHIP_ROLES,
-    ROLE_ADMIN,
-    ROLE_COUNCIL_CHAIR,
-    ROLE_FOUNDING,
-    ROLE_GA_PRESIDENT,
-    ROLE_MODERATOR,
-    ROLE_SG,
-    ROLE_SUMMIT_CLAIMANT,
-    ROLE_SUMMIT_RESPONDENT,
-    ROLE_SUSPENDED,
-    STATUS_LABELS,
-    can_member_represent_state_diplomacy,
-    can_member_sign_for_state,
-    resolve_panel_channel,
-    validate_country_name,
-)
-from utils.un_gazette import (
-    canonical_sovereign_stem,
-    ensure_country_record,
-    generate_country_short,
-    get_country_record,
-    normalize_country_key,
-    publish_to_gazette,
-    save_country_record,
-    upsert_panel_message,
-)
 from cogs.delegation import (
     _country_role_name,
     _find_existing_charter_signature,
@@ -56,6 +20,40 @@ from cogs.delegation import (
     sync_signatories_channel,
 )
 from cogs.treaties_icj import TreatyActionView, treaty_embed
+from utils.constants import (
+    LEADERSHIP_ROLES,
+    ROLE_FOUNDING,
+    ROLE_MODERATOR,
+    ROLE_SUMMIT_CLAIMANT,
+    ROLE_SUMMIT_RESPONDENT,
+    ROLE_SUSPENDED,
+    STATUS_LABELS,
+    can_member_represent_state_diplomacy,
+    can_member_sign_for_state,
+    effective_role_names,
+    resolve_panel_channel,
+    validate_country_name,
+)
+from utils.storage import (
+    countries_storage,
+    delegates_storage,
+    signatories_storage,
+    sticky_roles_storage,
+    summits_storage,
+    tickets_storage,
+    treaties_storage,
+)
+from utils.timeutil import utcnow
+from utils.un_gazette import (
+    canonical_sovereign_stem,
+    ensure_country_record,
+    generate_country_short,
+    get_country_record,
+    normalize_country_key,
+    publish_to_gazette,
+    save_country_record,
+    upsert_panel_message,
+)
 
 SUMMIT_CATEGORY_NAME = "🕊️ BARIŞ & KRİZ ZİRVELERİ · PEACE SUMMITS"
 SUMMIT_ARCHIVE_CATEGORY_NAME = "📂 ARŞİVLER · ARCHIVES"
@@ -115,7 +113,7 @@ def is_summit_convener(member) -> bool:
         getattr(perms, "administrator", False) or getattr(perms, "manage_channels", False)
     ):
         return True
-    if {r.name for r in member.roles} & set(SUMMIT_LEADERSHIP_NAMES):
+    if effective_role_names(member) & set(SUMMIT_LEADERSHIP_NAMES):
         return True
     rec = delegates_storage.get(str(member.id), {})
     return isinstance(rec, dict) and rec.get("office_code") in {"SG", "DSG", "GKB", "GKB-V", "ŞB"}
@@ -132,7 +130,7 @@ def _can_manage_existing_summit(member, summit: dict) -> bool:
 
 
 def _next_numbered_id(store_data: dict, prefix: str) -> str:
-    year = datetime.utcnow().year
+    year = utcnow().year
     tag = f"{prefix}-{year}/"
     max_seq = 0
     for key in store_data:
@@ -340,9 +338,7 @@ def _member_belongs_to_country(member, rec: dict | None, nation: str, key: str =
         p_keys.add(key)
     if any(_nation_matches_tokens(cn, p_keys, p_stems) for cn in candidate_nations):
         return True
-    if role_id and any(getattr(r, "id", None) == role_id for r in getattr(member, "roles", ())):
-        return True
-    return False
+    return bool(role_id and any(getattr(r, "id", None) == role_id for r in getattr(member, "roles", ())))
 
 
 def _member_matching_party(member, rec: dict | None, summit: dict) -> dict | None:
@@ -585,7 +581,7 @@ async def sync_guild_summit_stance_roles(guild: discord.Guild) -> dict:
         if isinstance(srec, dict) and srec.get("guild_id") == guild.id:
             for p in srec.get("parties", []):
                 tracked_uids.update(_collect_party_member_ids(p.get("nation", "")))
-    for key, snap in sticky_roles_storage.read().items():
+    for _key, snap in sticky_roles_storage.read().items():
         if not isinstance(snap, dict) or snap.get("guild_id") != guild.id:
             continue
         rnames = set(snap.get("role_names") or [])
@@ -878,7 +874,7 @@ async def create_peace_summit(
         "status": "ACTIVE",
         "active": True,
         "accords": {},
-        "created_at": datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC"),
+        "created_at": utcnow().strftime("%d.%m.%Y %H:%M UTC"),
         "closed_at": None,
         "outcome_note": None,
     }
@@ -986,7 +982,7 @@ async def _promote_signed_accord_to_treaty(
         "guild_id": guild.id,
         "channel_id": None,
         "summit_id": summit["id"],
-        "created_at": datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC"),
+        "created_at": utcnow().strftime("%d.%m.%Y %H:%M UTC"),
     }
 
     for nation in party_nations:
@@ -1066,7 +1062,7 @@ async def _finalize_summit_close(
     final_note = (outcome_note or "").strip() or default_note
     summit["status"] = new_status
     summit["active"] = False
-    summit["closed_at"] = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+    summit["closed_at"] = utcnow().strftime("%d.%m.%Y %H:%M UTC")
     summit["closed_by"] = str(interaction.user.id)
     summit["outcome_note"] = final_note
     summits_storage.set(summit_id, summit)
@@ -1217,7 +1213,7 @@ class SummitAccordModal(discord.ui.Modal, title="Ateşkes / Barış Taslağı Su
             "status": "PROPOSED",
             "treaty_id": None,
             "message_id": None,
-            "created_at": datetime.utcnow().isoformat(),
+            "created_at": utcnow().isoformat(),
         }
 
         vote_view = SummitAccordVoteView(self.summit_id, accord_id)
@@ -1500,7 +1496,7 @@ class SummitReparationsView(discord.ui.View):
             return await interaction.response.send_message(err, ephemeral=True)
 
         await interaction.response.defer(ephemeral=True, thinking=True)
-        now_str = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+        now_str = utcnow().strftime("%d.%m.%Y %H:%M UTC")
         rep["disputed"] = False
         if side == "payer":
             rep["payer_confirmed"] = True
@@ -1595,7 +1591,7 @@ class SummitReparationsView(discord.ui.View):
             return await interaction.response.send_message(err, ephemeral=True)
 
         await interaction.response.defer(ephemeral=True, thinking=True)
-        now_str = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+        now_str = utcnow().strftime("%d.%m.%Y %H:%M UTC")
         rep["payer_confirmed"] = False
         rep["payee_confirmed"] = False
         rep["disputed"] = True
@@ -1695,7 +1691,7 @@ async def create_reparations_escrow(
         "last_dispute_by": None,
         "last_dispute_at": None,
         "status": "PENDING_PAYMENT",
-        "created_at": datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC"),
+        "created_at": utcnow().strftime("%d.%m.%Y %H:%M UTC"),
         "completed_at": None,
     }
     view = SummitReparationsView(summit_id, rep_id)

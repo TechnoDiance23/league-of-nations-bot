@@ -1,20 +1,20 @@
 import discord
 from discord import app_commands
 from discord.ext import commands
-from datetime import datetime
-from typing import Dict, Any, List
 
-from utils.storage import assembly_storage, delegates_storage
 from utils.constants import (
     ROLE_ADMIN,
     ROLE_COUNCIL_CHAIR,
     ROLE_GA_PRESIDENT,
     ROLE_SG,
     can_member_speak_in_assembly,
+    effective_role_names,
     resolve_panel_channel,
 )
-from utils.un_gazette import upsert_panel_message
 from utils.embed_factory import speakers_list_embed
+from utils.storage import assembly_storage, delegates_storage
+from utils.timeutil import utcnow
+from utils.un_gazette import upsert_panel_message
 
 
 def _is_assembly_chair(member: discord.Member) -> bool:
@@ -22,7 +22,7 @@ def _is_assembly_chair(member: discord.Member) -> bool:
         return False
     if member.guild_permissions.administrator or member.guild_permissions.manage_guild:
         return True
-    if {r.name for r in member.roles} & {ROLE_SG, ROLE_GA_PRESIDENT, ROLE_COUNCIL_CHAIR, ROLE_ADMIN}:
+    if effective_role_names(member) & {ROLE_SG, ROLE_GA_PRESIDENT, ROLE_COUNCIL_CHAIR, ROLE_ADMIN}:
         return True
     rec = delegates_storage.get(str(member.id), {})
     return rec.get("office_code") in {"SG", "DSG", "GKB", "GKB-V", "ŞB"}
@@ -48,7 +48,7 @@ class PointOfOrderModal(discord.ui.Modal, title="Usul Önergesi · Point of Orde
         nation = u_data.get("nation", "Bağımsız Delege / Independent")
 
         embed = discord.Embed(
-            title=f"⚖️ MECLİS USUL ÖNERGESİ · POINT OF ORDER",
+            title="⚖️ MECLİS USUL ÖNERGESİ · POINT OF ORDER",
             description=(
                 f"**Önergeyi Veren / Delegate:** {interaction.user.mention} (**{nation}**)\n"
                 f"**Tür / Type:** `{self.motion_type.value.strip()}`\n\n"
@@ -58,7 +58,7 @@ class PointOfOrderModal(discord.ui.Modal, title="Usul Önergesi · Point of Orde
                 f"*Divan incelemeye aldı. / Referred to the Chair.*"
             ),
             colour=0xF59E0B,
-            timestamp=datetime.utcnow()
+            timestamp=discord.utils.utcnow()
         )
         await interaction.channel.send(embed=embed)
         await interaction.response.send_message("✅ Usul önergeniz iletildi. / Point of order submitted.", ephemeral=True)
@@ -96,7 +96,7 @@ class SpeakersListView(discord.ui.View):
             "user_name": interaction.user.display_name,
             "nation": u_data.get("nation", "Bağımsız / Independent"),
             "office": u_data.get("office", "Delege / Delegate"),
-            "joined_at": datetime.utcnow().isoformat()
+            "joined_at": utcnow().isoformat()
         })
         assembly_storage.set("speakers_queue", queue)
 
@@ -226,7 +226,7 @@ class AssemblyCog(commands.Cog):
                 f"Meclis divanı oturuma ara verilmesi veya gayriresmi istişareye geçilmesi yönündeki önergeyi oylamaya sunabilir."
             ),
             colour=0x3B82F6,
-            timestamp=datetime.utcnow()
+            timestamp=discord.utils.utcnow()
         )
         await interaction.response.send_message(embed=embed)
 

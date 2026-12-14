@@ -5,6 +5,7 @@ import os
 import re
 import time
 from collections import Counter, OrderedDict
+from urllib.parse import urlparse
 
 import aiohttp
 import discord
@@ -12,13 +13,20 @@ from discord import app_commands
 from discord.ext import commands
 
 from cogs.translation_languages import NATURAL_LANGUAGE_NAMES, identify_language, normalize_language
+from utils.branding import CHARTER_CODE, TRANSLATOR_WEBHOOK_NAME
+from utils.config import get_config, guild_config
+from utils.i18n import ti
 from utils.storage import translation_channels_storage
 
-
-log = logging.getLogger("InternationalDiplomaticBot.Translation")
-TRANSLATE_URL = os.getenv("TRANSLATION_API_URL", "http://127.0.0.1:5000/translate")
+log = logging.getLogger("LeagueOfNationsBot.Translation")
+_TRANSLATION_CFG = get_config()["translation"]
+TRANSLATE_URL = _TRANSLATION_CFG["libretranslate_url"]
 DETECT_URL = TRANSLATE_URL.rsplit("/", 1)[0] + "/detect"
-NATURAL_TRANSLATE_URL = "http://127.0.0.1:8092/completion"
+# llama.cpp ``/completion`` endpoint (default) or an OpenAI-compatible ``/chat/completions`` endpoint.
+NATURAL_TRANSLATE_URL = _TRANSLATION_CFG["llm_url"]
+NATURAL_TRANSLATE_MODEL = _TRANSLATION_CFG.get("llm_model") or ""
+# Secrets are read from the environment only, never from the config file.
+NATURAL_TRANSLATE_API_KEY = os.getenv("TRANSLATION_LLM_API_KEY", "")
 LOCAL_REQUEST_ERRORS = (aiohttp.ClientError, asyncio.TimeoutError, ValueError)
 
 LIBRE_LANGUAGES = {"az", "de", "en", "es", "fr", "it", "ja", "ko", "ky", "ru", "tr", "uk", "zh-Hans"}
@@ -54,23 +62,11 @@ LANGUAGE_LABELS = {
     "tr": "Türkçe",
 }
 
-DEFAULT_CHANNEL_LANGUAGES = {
-    "1570443567824904242": "tr",  # tr-sohbet
-    "1570444668221526066": "en",  # global-chat
-    "1570444785016373368": "en",  # en-chat
-    "1570444821141659719": "it",  # it-chat
-    "1570444853635190784": "es",  # es-chat
-    "1570836608079368262": "ru",  # ru-chat
-    "1572648788626243798": "de",  # de-chat
-    "1573054083638493275": "fr",  # fr-chat
-}
-CHAT_CATEGORY_ID = 1570443008183111720
-WEBHOOK_NAME = "Le Haut-Commissaire Translator"
-FIXED_ROOM_TARGETS = {
-    "1570443567824904242": ("tr", "en"),      # #💬・tr-sohbet
-    "1570444668221526066": ("tr", "en"),      # #💬・global-chat
-    "1573054083638493275": ("fr", "tr", "en"), # #💬・fr-chat
-}
+# Server-specific channel defaults live in configuration (guilds.<id>.translation):
+#   chat_category_id   - text channels in this category are translated by default
+#   channel_languages  - {"<channel id>": "<language code>"} default room language
+#   fixed_room_targets - {"<channel id>": {"<source>": [targets], "*": [targets]}}
+WEBHOOK_NAME = TRANSLATOR_WEBHOOK_NAME
 LANG_BADGES = {"tr": "🇹🇷 TR", "en": "🇬🇧 EN", "fr": "🇫🇷 FR", "de": "🇩🇪 DE", "it": "🇮🇹 IT", "es": "🇪🇸 ES", "ru": "🇷🇺 RU"}
 CHAT_ACTIVITY_SECONDS = 45 * 60
 MAX_TRACKED_ROOMS = 128
@@ -151,7 +147,16 @@ def _restore_text(text, originals):
     return MARKER.sub(lambda match: originals[match.group()], text)
 
 
+def _guild_translation_config(guild_id):
+    return guild_config(guild_id).get("translation") or {}
+
+
 def _room_settings(channel, config):
+    """Return (enabled, default_languages) for a channel or thread.
+
+    ``config`` is the runtime mapping managed by ``/ceviri-kanali-ekle``; it
+    wins over the static per-guild configuration file.
+    """
     room = channel.parent if isinstance(channel, discord.Thread) else channel
     if room is None:
         return False, ()
@@ -160,10 +165,101 @@ def _room_settings(channel, config):
         return False, ()
     if isinstance(language, str) and language in LANGUAGE_LABELS:
         return True, (language,)
-    if isinstance(room, discord.TextChannel) and room.category_id == CHAT_CATEGORY_ID:
-        default_language = DEFAULT_CHANNEL_LANGUAGES.get(str(room.id))
-        return True, (default_language,) if default_language else ("tr", "en")
+    guild_id = getattr(getattr(room, "guild", None), "id", None)
+    tcfg = _guild_translation_config(guild_id)
+    configured = (tcfg.get("channel_languages") or {}).get(str(room.id))
+    if isinstance(configured, str) and configured in LANGUAGE_LABELS:
+        return True, (configured,)
+    category_id = tcfg.get("chat_category_id")
+    if (
+        category_id
+        and isinstance(room, discord.TextChannel)
+        and room.category_id == int(category_id)
+    ):
+        defaults = tuple(
+            lang for lang in (tcfg.get("category_default_languages") or ("en",)) if lang in LANGUAGE_LABELS
+        )
+        return True, defaults or ("en",)
     return False, ()
+
+
+def _fixed_targets(room, source):
+    """Return configured fixed targets for ``room`` and ``source`` language, or None."""
+    guild_id = getattr(getattr(room, "guild", None), "id", None)
+    rules = (_guild_translation_config(guild_id).get("fixed_room_targets") or {}).get(str(getattr(room, "id", "")))
+    if not isinstance(rules, dict):
+        return None
+    targets = rules.get(source or "") or rules.get("*")
+    if not targets:
+        return None
+    return [t for t in targets if t != source][:MAX_REPLY_LANGUAGES]
+
+
+def is_chat_completions_url(url: str) -> bool:
+    return url.rstrip("/").endswith("/chat/completions")
+
+
+def _may_send_api_key(url: str) -> bool:
+    """Only send the API key over HTTPS, or plain HTTP to a loopback address."""
+    parsed = urlparse(url)
+    if parsed.scheme == "https":
+        return True
+    return parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+
+
+def build_natural_request(instruction: str, text: str, url: str | None = None):
+    """Build the JSON payload and headers for the configured LLM endpoint."""
+    url = url or NATURAL_TRANSLATE_URL
+    n_predict = min(384, max(64, len(text) // 2 + 32))
+    headers = {}
+    if is_chat_completions_url(url):
+        payload = {
+            "messages": [{"role": "user", "content": f"{instruction}\n\n\n{text}"}],
+            "temperature": 0,
+            "max_tokens": n_predict,
+        }
+        if NATURAL_TRANSLATE_MODEL:
+            payload["model"] = NATURAL_TRANSLATE_MODEL
+        if NATURAL_TRANSLATE_API_KEY:
+            if _may_send_api_key(url):
+                headers["Authorization"] = f"Bearer {NATURAL_TRANSLATE_API_KEY}"
+            else:
+                log.warning("Refusing to send TRANSLATION_LLM_API_KEY over plain HTTP to %s", urlparse(url).hostname)
+        return payload, headers or None
+    # TranslateGemma expects a language-pair instruction in a Gemma user turn.
+    # _protect_text masks literal control tokens before this prompt is built.
+    prompt = f"<start_of_turn>user\n{instruction}\n\n\n{text}<end_of_turn>\n<start_of_turn>model\n"
+    payload = {
+        "prompt": prompt,
+        "temperature": 0,
+        "repeat_penalty": 1.1,
+        "n_predict": n_predict,
+        "stop": ["<end_of_turn>"],
+        "cache_prompt": True,  # Reuse the common instruction in the model's in-memory slot.
+    }
+    return payload, None
+
+
+def parse_natural_response(result):
+    """Extract a complete translation from a llama.cpp or OpenAI-compatible response."""
+    if not isinstance(result, dict):
+        return None
+    if isinstance(result.get("choices"), list):
+        choice = result["choices"][0] if result["choices"] else {}
+        message = choice.get("message") if isinstance(choice, dict) else None
+        translated = message.get("content") if isinstance(message, dict) else None
+        complete = isinstance(choice, dict) and choice.get("finish_reason") == "stop"
+    else:
+        translated = result.get("content")
+        complete = result.get("stop_type") in {"eos", "word"} and not result.get("truncated")
+    if (
+        complete
+        and isinstance(translated, str)
+        and translated.strip()
+        and not PROTECTED_TEXT.search(FLAT_MARKER.sub("", MARKER.sub("", translated)))
+    ):
+        return translated.strip()
+    return None
 
 
 class TranslationCog(commands.Cog):
@@ -183,11 +279,6 @@ class TranslationCog(commands.Cog):
         self._session = aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=24)
         )
-        config = translation_channels_storage.read()
-        if not config.get("_initialized"):
-            translation_channels_storage.write(
-                {"_initialized": True, **DEFAULT_CHANNEL_LANGUAGES}
-            )
 
     async def cog_unload(self):
         if self._session and not self._session.closed:
@@ -251,7 +342,7 @@ class TranslationCog(commands.Cog):
                 if wh.name == WEBHOOK_NAME:
                     self._webhooks[channel.id] = wh
                     return wh
-            created = await channel.create_webhook(name=WEBHOOK_NAME, reason="MC-KS-001 Otomatik Çeviri Webhook")
+            created = await channel.create_webhook(name=WEBHOOK_NAME, reason=f"{CHARTER_CODE} Otomatik Çeviri Webhook")
             self._webhooks[channel.id] = created
             return created
         except Exception as exc:
@@ -260,22 +351,16 @@ class TranslationCog(commands.Cog):
 
     async def _target_languages(self, message, source, defaults):
         room = message.channel.parent if isinstance(message.channel, discord.Thread) else message.channel
-        fixed = FIXED_ROOM_TARGETS.get(str(getattr(room, "id", "")))
+        fixed = _fixed_targets(room, source)
         if fixed:
-            if fixed == ("tr", "en"):
-                if source == "tr":
-                    return ["en"]
-                if source == "en":
-                    return ["tr"]
-                return ["tr", "en"]
-            if fixed == ("fr", "tr", "en"):
-                return ["tr", "en"] if source == "fr" else ["fr"]
+            return fixed
         speakers = self._recent_speakers(message.channel.id)
         reply_language = await self._reply_language(message, speakers)
-        # Reserve the room language and the Turkish bridge before using other
-        # participant languages, even when everyone has spoken the source language.
+        # Reserve the room language and the configured bridge language before using
+        # other participant languages, even when everyone has spoken the source language.
+        bridge = _guild_translation_config(getattr(getattr(room, "guild", None), "id", None)).get("bridge_language") or "en"
         candidates = list(defaults) if len(defaults) == 1 else []
-        candidates.extend(("tr", reply_language))
+        candidates.extend((bridge, reply_language))
         candidates.extend(
             language
             for author_id, (language, _, _) in reversed(speakers.items())
@@ -287,11 +372,12 @@ class TranslationCog(commands.Cog):
         ]
         return (targets or ["en"])[:MAX_REPLY_LANGUAGES]
 
-    async def _post_json(self, url, payload, timeout):
+    async def _post_json(self, url, payload, timeout, headers=None):
         async with self._request_slots:
             async with self._session.post(
                 url,
                 json=payload,
+                headers=headers,
                 timeout=aiohttp.ClientTimeout(total=timeout, sock_connect=2),
                 allow_redirects=False,
             ) as response:
@@ -303,8 +389,6 @@ class TranslationCog(commands.Cog):
         target_name = NATURAL_LANGUAGE_NAMES[target]
         source_code = source.split("-", 1)[0]
         target_code = target.split("-", 1)[0]
-        # TranslateGemma expects a language-pair instruction in a Gemma user turn.
-        # _protect_text masks literal control tokens before this prompt is built.
         if source == "tr":
             # Disambiguate frequent casual negatives such as "başlatma olur mu".
             text = TURKISH_NEGATIVE_REQUEST.sub(_clarify_turkish_negative, text)
@@ -327,37 +411,18 @@ class TranslationCog(commands.Cog):
                 f"Produce only the {target_name} translation, without any additional explanations "
                 f"or commentary. Please translate the following {source_name} text into {target_name}:"
             )
-        prompt = f"<start_of_turn>user\n{instruction}\n\n\n{text}<end_of_turn>\n<start_of_turn>model\n"
-        payload = {
-            "prompt": prompt,
-            "temperature": 0,
-            "repeat_penalty": 1.1,
-            "n_predict": min(384, max(64, len(text) // 2 + 32)),
-            "stop": ["<end_of_turn>"],
-            "cache_prompt": True,  # Reuse the common instruction in the model's in-memory slot.
-        }
+        payload, headers = build_natural_request(instruction, text)
         has_fallback = source in LIBRE_LANGUAGES and target in LIBRE_LANGUAGES
         try:
             await asyncio.wait_for(self._natural_slot.acquire(), timeout=22 if has_fallback else 65)
             try:
-                result = await self._post_json(NATURAL_TRANSLATE_URL, payload, 40)
+                result = await self._post_json(NATURAL_TRANSLATE_URL, payload, 40, headers=headers)
             finally:
                 self._natural_slot.release()
         except LOCAL_REQUEST_ERRORS as error:
             log.debug("Natural translation unavailable (%s)", type(error).__name__)
             return None
-        if not isinstance(result, dict):
-            return None
-        translated = result.get("content")
-        if (
-            result.get("stop_type") in {"eos", "word"}
-            and not result.get("truncated")
-            and isinstance(translated, str)
-            and translated.strip()
-            and not PROTECTED_TEXT.search(FLAT_MARKER.sub("", MARKER.sub("", translated)))
-        ):
-            return translated.strip()
-        return None
+        return parse_natural_response(result)
 
     async def _detect_language(self, detection_text):
         if not any(character.isalpha() for character in detection_text):
@@ -532,7 +597,6 @@ class TranslationCog(commands.Cog):
             ref_snip = " ".join((ref_msg.content or "").split())[:60]
             if ref_snip:
                 reply_prefix = f"-# ↩️ **{ref_msg.author.display_name}:** {ref_snip}\n"
-        orig_body = f"{reply_prefix}{message.content.strip()}"[:1950]
 
         try:
             translations = self._translate_message(message, defaults)
@@ -612,7 +676,7 @@ class TranslationCog(commands.Cog):
     ):
         if not self._is_admin(interaction):
             return await interaction.response.send_message(
-                "❌ Bu ayarı yalnızca sunucu yöneticisi değiştirebilir. / Server Admin only.",
+                ti(interaction, "translation.admin_only"),
                 ephemeral=True,
             )
         code = normalize_language(hedef_dil)
@@ -650,7 +714,7 @@ class TranslationCog(commands.Cog):
     ):
         if not self._is_admin(interaction):
             return await interaction.response.send_message(
-                "❌ Bu ayarı yalnızca sunucu yöneticisi değiştirebilir. / Server Admin only.",
+                ti(interaction, "translation.admin_only"),
                 ephemeral=True,
             )
         enabled, _ = _room_settings(kanal, translation_channels_storage.read())
@@ -676,7 +740,7 @@ class TranslationCog(commands.Cog):
     ):
         if not self._is_admin(interaction):
             return await interaction.response.send_message(
-                "❌ Bu ayarı yalnızca sunucu yöneticisi görüntüleyebilir. / Server Admin only.",
+                ti(interaction, "translation.admin_only"),
                 ephemeral=True,
             )
         config = translation_channels_storage.read()

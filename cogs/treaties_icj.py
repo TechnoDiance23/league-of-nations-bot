@@ -1,10 +1,11 @@
-from datetime import datetime
 import re
+
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from utils.storage import delegates_storage, treaties_storage, icj_storage, precedents_storage, prosecution_storage, gazette_storage
+from utils.branding import CHARTER_CODE
+from utils.config import get_config
 from utils.constants import (
     ROLE_ADMIN,
     ROLE_CHIEF_PROSECUTOR,
@@ -15,15 +16,27 @@ from utils.constants import (
     ROLE_SPOKESPERSON,
     can_member_represent_state_diplomacy,
     can_member_sign_for_state,
+    effective_role_names,
     resolve_panel_channel,
 )
+from utils.i18n import ti
+from utils.storage import (
+    delegates_storage,
+    gazette_storage,
+    icj_storage,
+    next_sequential_id,
+    precedents_storage,
+    prosecution_storage,
+    treaties_storage,
+)
+from utils.timeutil import utcnow
 from utils.un_gazette import (
     get_country_record,
-    save_country_record,
+    move_court_verdict_to_archive,
     normalize_country_key,
     publish_to_gazette,
+    save_country_record,
     upsert_panel_message,
-    move_court_verdict_to_archive,
 )
 
 TREATY_TYPES = {
@@ -43,6 +56,11 @@ PRECEDENT_CATEGORIES = {
 }
 
 PRECEDENT_ID_RE = re.compile(r"\b(EMS-\d{4}/\d{3})\b", re.IGNORECASE)
+
+
+def next_icj_case_id(year: int | None = None) -> str:
+    """Next free ICJ-YYYY/NNN id (shared by direct filings and prosecutorial indictments)."""
+    return next_sequential_id(icj_storage, "ICJ", year or utcnow().year)
 
 
 def _extract_precedent_refs(text: str | None) -> list[str]:
@@ -109,7 +127,7 @@ def build_precedent_embed(prec: dict) -> discord.Embed:
             inline=False,
         )
     cites = int(prec.get("citations", 0) or 0)
-    embed.set_footer(text=f"MC-KS-001 Yargı İçtihadı · Atıf: {cites} | {prec.get('created_at', '-')}")
+    embed.set_footer(text=f"{CHARTER_CODE} Yargı İçtihadı · Atıf: {cites} | {prec.get('created_at', '-')}")
     return embed
 
 
@@ -179,7 +197,7 @@ async def register_precedent(
 ) -> tuple[dict, discord.Message | None, str | None]:
     """Persist a binding ICJ Precedent (EMS-YYYY/XXX), post to Archive & Gazette, and refresh Court panels."""
     all_p = precedents_storage.read()
-    year = datetime.utcnow().year
+    year = utcnow().year
     seq = len([k for k in all_p if str(k).startswith(f"EMS-{year}/")]) + 1
     pid = f"EMS-{year}/{seq:03d}"
     while pid in all_p:
@@ -201,7 +219,7 @@ async def register_precedent(
         "status": "ACTIVE",
         "judge_id": str(actor.id),
         "judge_name": actor.display_name,
-        "created_at": datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC"),
+        "created_at": utcnow().strftime("%d.%m.%Y %H:%M UTC"),
         "citations": 0,
     }
 
@@ -252,17 +270,30 @@ async def register_precedent(
 def _is_icj_or_admin(member: discord.Member) -> bool:
     if member.guild_permissions.administrator:
         return True
-    if {r.name for r in member.roles} & {ROLE_SG, ROLE_ADMIN, ROLE_ICJ_PRESIDENT, ROLE_JUDGE, "⚖️ Uluslararası Yargı Divanı Yargıcı"}:
+    if effective_role_names(member) & {ROLE_SG, ROLE_ADMIN, ROLE_ICJ_PRESIDENT, ROLE_JUDGE, "⚖️ Uluslararası Yargı Divanı Yargıcı"}:
         return True
     rec = delegates_storage.get(str(member.id), {})
     return rec.get("office_code") in {"UYD", "DB", "SG"}
+
+
+def court_ruling_block(case: dict | None, member) -> str | None:
+    """Return an i18n key explaining why ``member`` may not rule on ``case`` (None = allowed)."""
+    if not case:
+        return None
+    if case.get("verdict") or case.get("decided_at"):
+        return "court.already_decided"
+    allow_party = get_config()["governance"]["court"].get("allow_party_judge", False)
+    is_admin = bool(getattr(getattr(member, "guild_permissions", None), "administrator", False))
+    if not allow_party and not is_admin and str(getattr(member, "id", "")) == str(case.get("plaintiff_uid") or ""):
+        return "court.party_cannot_judge"
+    return None
 
 
 def _is_prosecutor_or_admin(member: discord.Member) -> bool:
     """Return True if member holds Chief Prosecutor (BSV), Prosecutor (SVC), SG, or Admin authority."""
     if member.guild_permissions.administrator:
         return True
-    if {r.name for r in member.roles} & {ROLE_SG, ROLE_ADMIN, ROLE_CHIEF_PROSECUTOR, ROLE_PROSECUTOR}:
+    if effective_role_names(member) & {ROLE_SG, ROLE_ADMIN, ROLE_CHIEF_PROSECUTOR, ROLE_PROSECUTOR}:
         return True
     rec = delegates_storage.get(str(member.id), {})
     return rec.get("office_code") in {"BSV", "SVC", "SG"}
@@ -271,7 +302,7 @@ def _is_prosecutor_or_admin(member: discord.Member) -> bool:
 def _is_secretariat_or_spokesperson(member: discord.Member) -> bool:
     if member.guild_permissions.administrator:
         return True
-    if {r.name for r in member.roles} & {ROLE_SG, ROLE_ADMIN, ROLE_SPOKESPERSON, "📰 Cemiyet Sözcüsü"}:
+    if effective_role_names(member) & {ROLE_SG, ROLE_ADMIN, ROLE_SPOKESPERSON, "📰 Cemiyet Sözcüsü"}:
         return True
     rec = delegates_storage.get(str(member.id), {})
     return rec.get("office_code") in {"SG", "DSG", "GKB", "GKB-V", "Spokesperson"}
@@ -315,6 +346,53 @@ def treaty_embed(t: dict) -> discord.Embed:
         )
     embed.set_footer(text="Milletler Cemiyeti Antlaşmalar Kütüğü · League Treaty Desk (Art. 29-31)")
     return embed
+
+
+def _clear_withdrawal(t: dict, nation: str, nkey: str) -> None:
+    if nkey in t.get("withdrawn", []):
+        t["withdrawn"].remove(nkey)
+    if nation in t.get("withdrawn_names", []):
+        t["withdrawn_names"].remove(nation)
+
+
+def treaty_sign(t: dict, nation: str, nkey: str) -> bool:
+    """Record a signature. Returns False if the state had already signed."""
+    if nkey in t.setdefault("signed", []):
+        return False
+    t["signed"].append(nkey)
+    t.setdefault("signed_names", []).append(nation)
+    _clear_withdrawal(t, nation, nkey)
+    return True
+
+
+def treaty_ratify(t: dict, nation: str, nkey: str) -> tuple[bool, bool]:
+    """Record a ratification (signing first if needed).
+
+    Returns ``(changed, newly_signed)``; ``changed`` is False if already ratified.
+    """
+    if nkey in t.setdefault("ratified", []):
+        return False, False
+    newly_signed = treaty_sign(t, nation, nkey)
+    t["ratified"].append(nkey)
+    t.setdefault("ratified_names", []).append(nation)
+    _clear_withdrawal(t, nation, nkey)
+    return True, newly_signed
+
+
+def treaty_withdraw(t: dict, nation: str, nkey: str) -> bool:
+    """Remove the state's signature/ratification. Returns False if it was not a party."""
+    changed = False
+    for lst_key, names_key in (("signed", "signed_names"), ("ratified", "ratified_names")):
+        if nkey in t.get(lst_key, []):
+            t[lst_key].remove(nkey)
+            changed = True
+        if nation in t.get(names_key, []):
+            t[names_key].remove(nation)
+            changed = True
+    if changed and nkey not in t.setdefault("withdrawn", []):
+        t["withdrawn"].append(nkey)
+        t.setdefault("withdrawn_names", []).append(nation)
+    return changed
 
 
 class TreatyActionView(discord.ui.View):
@@ -387,15 +465,8 @@ class TreatyActionView(discord.ui.View):
         if not t:
             return await interaction.response.send_message("❌ Antlaşma bulunamadı. / Treaty not found.", ephemeral=True)
 
-        if nkey in t.setdefault("signed", []):
+        if not treaty_sign(t, nation, nkey):
             return await interaction.response.send_message("ℹ️ Ülkeniz zaten imzalamış. / Already signed by your nation.", ephemeral=True)
-
-        t["signed"].append(nkey)
-        t.setdefault("signed_names", []).append(nation)
-        if nkey in t.get("withdrawn", []):
-            t["withdrawn"].remove(nkey)
-            if nation in t.get("withdrawn_names", []):
-                t["withdrawn_names"].remove(nation)
 
         crec = get_country_record(nation)
         crec["stats"]["treaties_signed"] = crec["stats"].get("treaties_signed", 0) + 1
@@ -423,19 +494,9 @@ class TreatyActionView(discord.ui.View):
         if not t:
             return await interaction.response.send_message("❌ Antlaşma bulunamadı. / Treaty not found.", ephemeral=True)
 
-        if nkey in t.setdefault("ratified", []):
+        changed, first_sign = treaty_ratify(t, nation, nkey)
+        if not changed:
             return await interaction.response.send_message("ℹ️ Ülkeniz zaten onaylamış. / Already ratified by your nation.", ephemeral=True)
-
-        first_sign = nkey not in t.setdefault("signed", [])
-        if first_sign:
-            t["signed"].append(nkey)
-            t.setdefault("signed_names", []).append(nation)
-        t["ratified"].append(nkey)
-        t.setdefault("ratified_names", []).append(nation)
-        if nkey in t.get("withdrawn", []):
-            t["withdrawn"].remove(nkey)
-            if nation in t.get("withdrawn_names", []):
-                t["withdrawn_names"].remove(nation)
 
         if first_sign:
             crec = get_country_record(nation)
@@ -464,21 +525,8 @@ class TreatyActionView(discord.ui.View):
         if not t:
             return await interaction.response.send_message("❌ Antlaşma bulunamadı. / Treaty not found.", ephemeral=True)
 
-        changed = False
-        for lst_key, names_key in [("signed", "signed_names"), ("ratified", "ratified_names")]:
-            if nkey in t.get(lst_key, []):
-                t[lst_key].remove(nkey)
-                changed = True
-            if nation in t.get(names_key, []):
-                t[names_key].remove(nation)
-                changed = True
-
-        if not changed:
+        if not treaty_withdraw(t, nation, nkey):
             return await interaction.response.send_message("ℹ️ Ülkeniz zaten bu antlaşmaya taraf değil. / Not a party to this treaty.", ephemeral=True)
-
-        if nkey not in t.setdefault("withdrawn", []):
-            t["withdrawn"].append(nkey)
-            t.setdefault("withdrawn_names", []).append(nation)
 
         treaties_storage.set(self.treaty_id, t)
         await interaction.response.edit_message(embed=treaty_embed(t), view=self)
@@ -507,8 +555,7 @@ class TreatyModal(discord.ui.Modal, title="Antlaşma Sun · Propose Treaty"):
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
-        all_t = treaties_storage.read()
-        tid = f"TRT-{datetime.utcnow().year}/{len(all_t) + 1:03d}"
+        tid = next_sequential_id(treaties_storage, "TRT", utcnow().year)
         skey = normalize_country_key(self.sponsor)
 
         record = {
@@ -526,7 +573,7 @@ class TreatyModal(discord.ui.Modal, title="Antlaşma Sun · Propose Treaty"):
             "withdrawn_names": [],
             "guild_id": interaction.guild_id,
             "channel_id": self.target_channel_id or interaction.channel_id,
-            "created_at": datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC"),
+            "created_at": utcnow().strftime("%d.%m.%Y %H:%M UTC"),
         }
 
         crec = get_country_record(self.sponsor)
@@ -624,11 +671,11 @@ def build_treaty_panel() -> tuple[discord.Embed, discord.ui.View]:
     embed = discord.Embed(
         title="📜 ANTLAŞMALAR & İMZA MASASI · TREATIES & SIGNING DESK",
         description=(
-            "**🇹🇷 Türkçe (MC-KS-001 Madde 29–31):**\n"
+            f"**🇹🇷 Türkçe ({CHARTER_CODE} Madde 29–31):**\n"
             "• **`📜 Yeni Antlaşma · Propose Treaty`** butonuna basarak Ticaret, İttifak, Saldırmazlık, Barış veya Çok Taraflı Konvansiyon taslağı açabilirsiniz.\n"
             "• **İmza Yetkisi:** Antlaşma sunma, **`✍️ İmzala`**, **`📜 Onayla`** ve **`🚪 Çekil`** işlemleri yalnızca **👑 Devlet Başkanı** veya **🌐 Dışişleri Bakanı** tarafından yapılabilir.\n"
             "• İmzalar otomatik olarak **Resmî Gazete** ve **Ülke Karnesi**'ne işlenir.\n\n"
-            "**🇬🇧 English (MC-KS-001 Articles 29–31):**\n"
+            f"**🇬🇧 English ({CHARTER_CODE} Articles 29–31):**\n"
             "• Click **`📜 Yeni Antlaşma · Propose Treaty`** below to draft a Trade, Alliance, Non-Aggression, Peace, or Multilateral Convention.\n"
             "• **Signing Authority:** Proposing, **`✍️ Sign`**, **`📜 Ratify`**, and **`🚪 Withdraw`** are restricted to **👑 Head of State** or **🌐 Foreign Minister**."
         ),
@@ -668,7 +715,7 @@ class ICJBriefRequestModal(discord.ui.Modal, title="Savunma & Delil İste · Cou
         case["summons_target"] = self.requested_party.value.strip()
         case["summons_note"] = self.deadline_note.value.strip()
         case["summons_by"] = interaction.user.display_name
-        case["summons_at"] = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+        case["summons_at"] = utcnow().strftime("%d.%m.%Y %H:%M UTC")
         icj_storage.set(self.case_id, case)
 
         msg_ref = getattr(interaction, "message", None)
@@ -685,7 +732,7 @@ class ICJBriefRequestModal(discord.ui.Modal, title="Savunma & Delil İste · Cou
                     f"• **Yargıç / Presiding Judge:** <@{interaction.user.id}>\n"
                     f"• **Muhatap / Party:** **{case['summons_target']}**\n"
                     f"• **İstenen Savunma & Somut Belgeler:** {case['summons_note']}\n"
-                    "*Not (`MC-KS-001 Md. 27/2`): Yalnızca net, kesintisiz ekran görüntüleri ve yetkili resmî senetler delil sayılır.*"
+                    f"*Not (`{CHARTER_CODE} Md. 27/2`): Yalnızca net, kesintisiz ekran görüntüleri ve yetkili resmî senetler delil sayılır.*"
                 )
             except Exception:
                 pass
@@ -797,7 +844,7 @@ def build_icj_case_embed(case: dict, *, plaintiff_uid: int | None = None) -> dis
             inline=False,
         )
     src_inq = f" · Kaynak Soruşturma: {case['prosecution_ref']}" if case.get("prosecution_ref") else ""
-    embed.set_footer(text=f"MC-KS-001 Madde 23–28{src_inq} · Açılış: {case.get('created_at', '-')}")
+    embed.set_footer(text=f"{CHARTER_CODE} Madde 23–28{src_inq} · Açılış: {case.get('created_at', '-')}")
     return embed
 
 
@@ -839,7 +886,7 @@ class ICJProsecutorBriefModal(discord.ui.Modal, title="Savcılık Mütalaası ·
         case["prosecutor_brief"] = brief_txt
         case["prosecutor_demand"] = demand_txt
         case["prosecutor_by"] = interaction.user.display_name
-        case["prosecutor_at"] = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+        case["prosecutor_at"] = utcnow().strftime("%d.%m.%Y %H:%M UTC")
         icj_storage.set(self.case_id, case)
 
         msg_ref = getattr(interaction, "message", None)
@@ -884,7 +931,7 @@ class ICJPrecedentModal(discord.ui.Modal, title="Emsal Karar İlanı · Court Pr
     rationale_input = discord.ui.TextInput(
         label="Divan Gerekçesi & Kapsamı / Rationale",
         style=discord.TextStyle.paragraph,
-        placeholder="Kararın Şart maddeleri (MC-KS-001) ve uygulama şartları...",
+        placeholder=f"Kararın Şart maddeleri ({CHARTER_CODE}) ve uygulama şartları...",
         required=False,
         max_length=1000,
     )
@@ -1027,13 +1074,16 @@ class ICJVerdictModal(discord.ui.Modal, title="Divan Kararı · ICJ Court Verdic
         case = icj_storage.get(self.case_id)
         if not case:
             return await interaction.response.send_message("❌ Dava kaydı bulunamadı. / Case not found.", ephemeral=True)
+        blocked = court_ruling_block(case, interaction.user)
+        if blocked:
+            return await interaction.response.send_message(ti(interaction, blocked, case_id=self.case_id), ephemeral=True)
 
         await interaction.response.defer(ephemeral=True)
         case["status"] = self.outcome_label
         case["verdict"] = self.verdict.value.strip()
         case["judge"] = interaction.user.display_name
         case["judge_id"] = str(interaction.user.id)
-        case["decided_at"] = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+        case["decided_at"] = utcnow().strftime("%d.%m.%Y %H:%M UTC")
         emsal_rule = (self.emsal_ilkesi.value or "").strip()
 
         is_upheld = "Haklı" in self.outcome_label or "Tazminat" in self.outcome_label
@@ -1167,6 +1217,10 @@ class ICJActionView(discord.ui.View):
 
     async def _require_judge(self, interaction: discord.Interaction) -> bool:
         if _is_icj_or_admin(interaction.user):
+            blocked = court_ruling_block(icj_storage.get(self.case_id), interaction.user)
+            if blocked:
+                await interaction.response.send_message(ti(interaction, blocked, case_id=self.case_id), ephemeral=True)
+                return False
             return True
         await interaction.response.send_message(
             "❌ Yalnızca **Divan Başkanı (`DB`)**, **Divan Yargıçları (`UYD`)** veya Yöneticiler hüküm verebilir. *(Savcılık sadece mütalaa sunabilir.)*",
@@ -1217,8 +1271,7 @@ class ICJModal(discord.ui.Modal, title="Dava Aç · File ICJ Case"):
 
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
-        all_c = icj_storage.read()
-        cid = f"ICJ-{datetime.utcnow().year}/{len(all_c) + 1:03d}"
+        cid = next_icj_case_id()
         defendant = self.defendant_input.value.strip()
 
         prec = get_country_record(self.plaintiff)
@@ -1240,7 +1293,7 @@ class ICJModal(discord.ui.Modal, title="Dava Aç · File ICJ Case"):
             "details": self.details.value.strip(),
             "cited_precedents": cited_refs,
             "status": "⏳ Ön İnceleme · Pending Judgment",
-            "created_at": datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC"),
+            "created_at": utcnow().strftime("%d.%m.%Y %H:%M UTC"),
         }
         icj_storage.set(cid, case)
 
@@ -1324,7 +1377,7 @@ class ICJPanelView(discord.ui.View):
     async def btn_court_guide(self, interaction: discord.Interaction, _button: discord.ui.Button):
         pres, judges = _collect_court_bench(interaction.guild)
         emb = discord.Embed(
-            title="📜 DİVAN USULÜ, DELİL ŞARTI & YARGI HEYETİ (MC-KS-001 Md. 23–28)",
+            title=f"📜 DİVAN USULÜ, DELİL ŞARTI & YARGI HEYETİ ({CHARTER_CODE} Md. 23–28)",
             description=(
                 "**👨‍⚖️ Görevli Yargı Heyeti:**\n"
                 f"• **Divan Başkanı:** {', '.join(pres) or '*Genel Sekreterlik / Seçimle Atanır*'}\n"
@@ -1353,7 +1406,7 @@ def build_icj_panel(guild: discord.Guild | None = None) -> tuple[discord.Embed, 
     active_precs = _list_precedents()
     latest_prec_note = f" *(Son: `{active_precs[0]['id']}`)*" if active_precs else ""
     embed = discord.Embed(
-        title="⚖️ ULUSLARARASI YARGI DİVANI · INTERNATIONAL COURT (MC-KS-001)",
+        title=f"⚖️ ULUSLARARASI YARGI DİVANI · INTERNATIONAL COURT ({CHARTER_CODE})",
         description=(
             "**🇹🇷 Türkçe · Bağımsız Yargı & Savcılık Sistemi (Madde 23–28):**\n"
             "• **1) Dava & İddianame:** Devlet yetkilileri **`⚖️ Yeni Dava Aç`** ile başvurur; **Cemiyet Savcılığı** da kamu adına iddianame sunup mütalaa verebilir.\n"
@@ -1459,13 +1512,13 @@ def build_chambers_panel(guild: discord.Guild | None = None) -> tuple[discord.Em
         value=f"Aktif Dava: `{pending_count}` · Arşiv Hüküm: `{closed_count}` · Yürürlükteki Emsal: `{prec_count}`",
         inline=False,
     )
-    embed.set_footer(text="MC-KS-001 Altıncı Bölüm · Bağımsız Yargı Ofisi & Emsal İçtihat (Madde 23–28)")
+    embed.set_footer(text=f"{CHARTER_CODE} Altıncı Bölüm · Bağımsız Yargı Ofisi & Emsal İçtihat (Madde 23–28)")
     return embed, ICJChambersPanelView()
 
 
 def _next_inquiry_id() -> str:
     all_inq = prosecution_storage.read()
-    year = datetime.utcnow().year
+    year = utcnow().year
     seq = len([k for k in all_inq if str(k).startswith(f"SAV-{year}/")]) + 1
     sid = f"SAV-{year}/{seq:03d}"
     while sid in all_inq:
@@ -1514,20 +1567,14 @@ async def _file_indictment_to_court(
     fallback_channel=None,
 ) -> tuple[dict, discord.Message | None, str | None]:
     """Create a formal Prosecutorial Indictment ICJ case, dispatch to ICJ Court & Gazette, and return (case, msg, issue_no)."""
-    all_c = icj_storage.read()
-    cid = f"ICJ-{datetime.utcnow().year}/{len(all_c) + 1:03d}"
-    while cid in all_c:
-        n = len(all_c) + 1
-        cid = f"ICJ-{datetime.utcnow().year}/{n:03d}"
-        if cid in all_c:
-            cid = f"ICJ-{datetime.utcnow().year}/{int(datetime.utcnow().timestamp()) % 10000}"
+    cid = next_icj_case_id()
 
     drec = get_country_record(defendant)
     drec["stats"]["icj_cases"] += 1
     save_country_record(drec)
 
     cited_refs = _increment_precedent_citations(_extract_precedent_refs(f"{subject}\n{evidence}\n{demand}"))
-    now_str = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+    now_str = utcnow().strftime("%d.%m.%Y %H:%M UTC")
     case = {
         "id": cid,
         "plaintiff": "⚖️ Cemiyet Başsavcılığı · Public Prosecution",
@@ -1678,7 +1725,7 @@ class InquiryCloseModal(discord.ui.Modal, title="Soruşturma Kapat · Takipsizli
         inq["status"] = "📁 Takipsizlik / Kapatıldı · Closed"
         inq["close_reason"] = self.reason_input.value.strip()
         inq["closed_by"] = interaction.user.display_name
-        inq["closed_at"] = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+        inq["closed_at"] = utcnow().strftime("%d.%m.%Y %H:%M UTC")
         prosecution_storage.set(self.inq_id, inq)
 
         msg_ref = getattr(interaction, "message", None)
@@ -1821,7 +1868,7 @@ class InvestigationModal(discord.ui.Modal, title="Soruşturma Aç · Open Inquir
             "prosecutor_name": interaction.user.display_name,
             "status": "🔍 Soruşturma Açık · Active Inquiry",
             "summon_notes": [],
-            "created_at": datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC"),
+            "created_at": utcnow().strftime("%d.%m.%Y %H:%M UTC"),
         }
         prosecution_storage.set(sid, inq)
 
@@ -1963,7 +2010,7 @@ def build_prosecution_panel(guild: discord.Guild | None = None) -> tuple[discord
     embed = discord.Embed(
         title="📜 SAVCILIK MAKAMI & SORUŞTURMA BÜROSU · PROSECUTION CHAMBERS",
         description=(
-            "Milletler Cemiyeti adına Şart (`MC-KS-001`) ve antlaşma ihlallerini resen veya şikâyet üzerine soruşturan **kamu iddia makamıdır**.\n\n"
+            f"Milletler Cemiyeti adına Şart (`{CHARTER_CODE}`) ve antlaşma ihlallerini resen veya şikâyet üzerine soruşturan **kamu iddia makamıdır**.\n\n"
             "• **1) Soruşturma (`SAV-YYYY/XXX`):** **`📁 Soruşturma Başlat`** veya `/sorusturma-ac` ile gizli ön soruşturma başlatıp ifade/delil toplayın.\n"
             f"• **2) İddianame & Mütalaa:** Yeterli delil oluştuğunda dosyayı {court_ch.mention if court_ch else '`#⚖️│yargi-divani-icj-court`'} salonuna **`⚖️ İddianame`** ile sevk edin veya açık davalara **`📜 Savcılık Mütalaası`** sunun.\n"
             f"• **3) Denetim Kaydı & Kuvvetler Ayrılığı:** {audit_ch.mention if audit_ch else '`#🛡️│denetim-kaydi-audit-log`'} ihlallerini inceleyebilirsiniz; ancak hüküm yetkisi yalnızca bağımsız Divan Yargıçlarına aittir."
@@ -1973,7 +2020,7 @@ def build_prosecution_panel(guild: discord.Guild | None = None) -> tuple[discord
     embed.add_field(name="⚖️ Cemiyet Başsavcısı (`BSV`)", value=", ".join(chiefs) or "*Atama Bekleniyor (`/kurum-ata`)*", inline=True)
     embed.add_field(name="📜 Cemiyet Savcıları (`SVC`)", value=", ".join(prosecutors) or "*Atama Bekleniyor (`/kurum-ata`)*", inline=True)
     embed.add_field(name="📊 Soruşturma Sicili", value=f"Açık Dosya: `{active_cnt}` · Sevk / Kapatılan: `{closed_cnt}`", inline=False)
-    embed.set_footer(text="MC-KS-001 Cemiyet Başsavcılığı · Bağımsız İddia Makamı")
+    embed.set_footer(text=f"{CHARTER_CODE} Cemiyet Başsavcılığı · Bağımsız İddia Makamı")
     return embed, ProsecutionPanelView()
 
 
@@ -2171,7 +2218,7 @@ class TreatiesICJCog(commands.Cog):
         prec["status"] = "REPEALED"
         prec["repeal_reason"] = reason_clean
         prec["repealed_by"] = interaction.user.display_name
-        prec["repealed_at"] = datetime.utcnow().strftime("%d.%m.%Y %H:%M UTC")
+        prec["repealed_at"] = utcnow().strftime("%d.%m.%Y %H:%M UTC")
         precedents_storage.set(pid, prec)
 
         if interaction.guild and prec.get("archive_channel_id") and prec.get("archive_message_id"):
