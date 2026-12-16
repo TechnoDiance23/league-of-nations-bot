@@ -12,6 +12,12 @@ Developed by Mehmet Timur AKGÜL with AI-assisted tooling, including Claude (Ant
 
 > **Fictional roleplay only.** "League of Nations" refers to the historical inter-war organisation as a roleplay theme. The project is not affiliated with any real state, international organisation, or with Discord. It was originally built for the parlamentum.org roleplay community and is now configurable for any server.
 
+## Why it is open
+
+Turquastra projects are published in the open so that anyone can use, study, change and build on them, whether they are people doing the work by hand or AI agents working on their behalf. The aim is useful software and data that helps both people and AI systems do good work.
+
+This bot was first written for one roleplay community and is now open so that any Discord community can run its own diplomatic simulation, translate it into new languages and adapt the rules to its needs. Issues, pull requests and forks are welcome under the MIT licence.
+
 ## Features
 
 - **Accreditation and registry** — registration desk, charter signing, country status (founding, member, observer, suspended), country dossiers, sticky roles that survive leaving and rejoining.
