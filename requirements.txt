@@ -1,4 +1,4 @@
 # Runtime dependencies (tested with Python 3.10-3.13).
-discord.py>=2.3.2,<3.0
+discord.py>=2.7.1,<3.0
 aiohttp>=3.9,<4.0          # used directly by the translation cog (also a discord.py dependency)
 python-dotenv>=1.0,<2.0
